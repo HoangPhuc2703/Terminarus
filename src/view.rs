@@ -1,6 +1,7 @@
 //! Biến trạng thái terminal thành các hình cần vẽ.
 use alacritty_terminal::term::cell::Flags;
 use alacritty_terminal::term::color::Colors;
+use alacritty_terminal::term::search::Match;
 use alacritty_terminal::term::TermMode;
 use alacritty_terminal::vte::ansi::{Color, CursorShape, NamedColor, Rgb};
 
@@ -63,6 +64,7 @@ pub fn draw_pane(
     blink_on: bool,
     smooth: f32,
     marks: Option<&Search>,
+    link: Option<&Match>,
 ) -> bool {
     let (cw, ch) = (fonts.cell_width, fonts.cell_height);
     let (ox, oy) = (rect.x + padding, rect.y + padding);
@@ -148,7 +150,7 @@ pub fn draw_pane(
         for z in zerowidth.into_iter().flatten() {
             renderer.text_cell(fonts, z, bold, italic, x, y, wide, fg);
         }
-        if flags.intersects(Flags::ALL_UNDERLINES) {
+        if flags.intersects(Flags::ALL_UNDERLINES) || link.is_some_and(|l| l.contains(&point)) {
             renderer.rect(x, y + fonts.baseline + line, cw * wide, line, fg, 1.0);
             if flags.contains(Flags::DOUBLE_UNDERLINE) {
                 renderer.rect(x, y + fonts.baseline + line * 3.0, cw * wide, line, fg, 1.0);
