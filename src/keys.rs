@@ -59,7 +59,7 @@ fn action(name: &str) -> Result<Option<Action>, String> {
         "zoom_pane" => ZoomPane,
         _ => match name.strip_prefix("tab_").and_then(|n| n.parse::<usize>().ok()) {
             Some(n @ 1..=9) => Tab(n - 1),
-            _ => return Err(format!("khong co hanh dong \"{name}\"")),
+            _ => return Err(format!("unknown action \"{name}\"")),
         },
     }))
 }
@@ -93,11 +93,11 @@ fn normalize(text: &str) -> Result<String, String> {
             "alt" | "option" => alt = true,
             "shift" => shift = true,
             "super" | "cmd" | "win" => sup = true,
-            _ => return Err(format!("phim bo tro la \"{m}\" trong \"{text}\"")),
+            _ => return Err(format!("unknown modifier \"{m}\" in \"{text}\"")),
         }
     }
     if key.is_empty() {
-        return Err(format!("thieu phim trong \"{text}\""));
+        return Err(format!("missing key in \"{text}\""));
     }
     Ok(chord(ctrl, alt, shift, sup, &key))
 }
