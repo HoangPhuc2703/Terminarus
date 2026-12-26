@@ -15,7 +15,7 @@ use glutin::display::{GetGlDisplay, GlDisplay};
 use glutin::prelude::{NotCurrentGlContext, PossiblyCurrentGlContext};
 use glutin::surface::{GlSurface, Surface, SwapInterval, WindowSurface};
 use glutin_winit::{DisplayBuilder, GlWindow};
-use raw_window_handle::HasWindowHandle;
+use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use winit::application::ApplicationHandler;
 use winit::dpi::PhysicalSize;
 use winit::event::{ElementState, Ime, MouseButton, MouseScrollDelta, WindowEvent};
@@ -99,6 +99,8 @@ pub struct App {
     /// Liên kết đang được trỏ tới khi giữ Ctrl, kèm ô chứa nó.
     link: Option<(u64, Link)>,
     drag: Option<Drag>,
+    /// Hộp thoại chọn ảnh đang mở.
+    picking: bool,
     divider_click: Instant,
     last_click: (Instant, u8),
     reported_cell: (usize, usize),
@@ -148,6 +150,7 @@ impl App {
             search: None,
             link: None,
             drag: None,
+            picking: false,
             divider_click: Instant::now() - BLINK,
             last_click: (Instant::now(), 0),
             reported_cell: (usize::MAX, usize::MAX),
@@ -598,6 +601,7 @@ impl App {
             }
             Action::OpenConfig => self.open_config(),
             Action::ClearBackground => self.choose_background(None),
+            Action::ChooseBackground => self.pick_background(),
         }
         self.dirty = true;
     }
@@ -801,6 +805,35 @@ impl App {
     fn choose_background(&mut self, image: Option<&str>) {
         match background::save_image(&self.options.config_path, image) {
             Ok(()) => self.reload(),
+            Err(e) => self.error = Some(e),
+        }
+        self.dirty = true;
+    }
+
+    /// Mở hộp thoại ở luồng riêng để terminal vẫn chạy; kết quả về qua `PicturePicked`.
+    fn pick_background(&mut self) {
+        if std::mem::replace(&mut self.picking, true) {
+            return;
+        }
+        let title = if self.config.window.language == "vi" { "Chọn ảnh nền" } else { "Choose a background image" };
+        let owner = match self.gfx.as_ref().and_then(|g| g.window.window_handle().ok()).map(|h| h.as_raw()) {
+            Some(RawWindowHandle::Win32(h)) => h.hwnd.get(),
+            _ => 0,
+        };
+        let proxy = self.proxy.clone();
+        std::thread::spawn(move || {
+            let _ = proxy.send_event(UserEvent::PicturePicked(crate::dialog::pick_picture(owner, title)));
+        });
+    }
+
+    fn picture_picked(&mut self, result: Result<Option<PathBuf>, String>) {
+        self.picking = false;
+        match result {
+            Ok(Some(path)) => match path.to_str() {
+                Some(text) => self.choose_background(Some(text)),
+                None => self.error = Some("the file path is not valid Unicode".into()),
+            },
+            Ok(None) => {}
             Err(e) => self.error = Some(e),
         }
         self.dirty = true;
@@ -1349,6 +1382,7 @@ impl ApplicationHandler<UserEvent> for App {
         match event {
             UserEvent::Term(id, event) => self.term_event(el, id, event),
             UserEvent::ConfigChanged => self.reload(),
+            UserEvent::PicturePicked(result) => self.picture_picked(result),
         }
     }
 
