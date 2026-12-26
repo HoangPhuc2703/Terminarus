@@ -176,11 +176,12 @@ impl App {
         // cỡ chữ tính bằng point, quy ra pixel theo 96 DPI
         let size = (self.config.font.size + self.zoom).clamp(5.0, 72.0);
         let px = size * scale * if cfg!(target_os = "macos") { 1.0 } else { 96.0 / 72.0 };
-        match Fonts::new(&self.config.font.family, px, self.config.font.line_height) {
+        let font = &self.config.font;
+        match Fonts::new(&font.family, px, font.line_height, font.ligatures) {
             Ok(f) => Ok(f),
             Err(e) => {
                 self.error = Some(format!("{e}; using the default font"));
-                Fonts::new("", px, self.config.font.line_height)
+                Fonts::new("", px, self.config.font.line_height, self.config.font.ligatures)
             }
         }
     }
