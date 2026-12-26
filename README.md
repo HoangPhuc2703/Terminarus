@@ -65,7 +65,8 @@ Debian/Ubuntu: `libxkbcommon-dev libwayland-dev libx11-dev libgl1-mesa-dev`.
 | Ctrl+, | open the config file |
 | F11 | full screen |
 
-On Windows, Ctrl+V also pastes and Ctrl+C copies when text is selected.
+On Windows, Ctrl+V also pastes (when the clipboard holds no text, the key is passed to the program, so
+Claude Code can attach a picture) and Ctrl+C copies when text is selected.
 On macOS, Cmd+T/W/C/V/D work too.
 
 ## Configuration
