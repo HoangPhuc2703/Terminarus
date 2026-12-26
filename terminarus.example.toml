@@ -4,8 +4,8 @@
 # terminarus | catppuccin-mocha | tokyo-night | gruvbox | light
 theme = "terminarus"
 
-# Background image. Quick way: hold Shift and drop a picture on the window.
-# Ctrl+Shift+B removes it.
+# Background image. Ctrl+Shift+I picks one, or hold Shift and drop a picture on
+# the window. Ctrl+Shift+B removes it.
 [background]
 # image = 'D:\Pictures\mountain.jpg'   # JPG or PNG
 fit = "cover"      # cover | contain | tile
@@ -63,6 +63,6 @@ copy_on_select = false
 # split_right, split_down, focus_next, zoom_pane, search, copy, paste,
 # copy_or_interrupt, font_bigger, font_smaller, font_reset, scroll_page_up,
 # scroll_page_down, scroll_top, scroll_bottom, fullscreen, open_config,
-# clear_background
+# choose_background, clear_background
 [keys]
 # "ctrl+alt+enter" = "split_right"
