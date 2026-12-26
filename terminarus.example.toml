@@ -1,18 +1,19 @@
-# Cấu hình Terminarus. Lưu file là áp dụng ngay (trừ [shell] và [scrollback],
-# chỉ áp dụng cho tab mở sau đó).
+# Terminarus configuration. Changes apply when you save (except [shell] and
+# [scrollback], which apply to tabs opened afterwards).
 
 # terminarus | catppuccin-mocha | tokyo-night | gruvbox | light
 theme = "terminarus"
 
-# Ảnh nền. Cách nhanh: giữ Shift rồi kéo ảnh vào cửa sổ. Ctrl+Shift+B để bỏ.
+# Background image. Quick way: hold Shift and drop a picture on the window.
+# Ctrl+Shift+B removes it.
 [background]
-# image = 'D:\Anh\nui.jpg'   # JPG hoặc PNG
+# image = 'D:\Pictures\mountain.jpg'   # JPG or PNG
 fit = "cover"      # cover | contain | tile
-dim = 0.55         # 0 - 1, phủ tối cho dễ đọc chữ
-blur = 0           # 0 - 50, làm nhoè ảnh
+dim = 0.55         # 0 - 1, darkens the image so text stays readable
+blur = 0           # 0 - 50
 
 [font]
-family = ""        # để trống = tự chọn (Cascadia Mono, Menlo, DejaVu Sans Mono...)
+family = ""        # empty = pick one (Cascadia Mono, Menlo, DejaVu Sans Mono...)
 size = 12.0
 line_height = 1.1
 
@@ -20,24 +21,24 @@ line_height = 1.1
 columns = 110
 rows = 30
 padding = 12.0
-opacity = 0.78     # 0.2 - 1.0; 1.0 = đặc
-blur = true        # nền kính mờ
+opacity = 0.78     # 0.2 - 1.0; 1.0 = solid
+blur = true        # frosted glass behind the window
 titlebar = "glass" # glass | native
-gpu = "low-power"  # Windows: low-power (card tích hợp) | auto
-splash = true      # màn chào khi mở
-language = "en"    # ngôn ngữ màn chào: en | vi
-# Đổi blur, titlebar, hoặc từ 1.0 sang trong suốt thì mở lại terminal.
+gpu = "low-power"  # Windows: low-power (integrated GPU) | auto
+splash = true      # welcome screen on start
+language = "en"    # welcome screen language: en | vi
+# Restart after changing blur or titlebar, or going from solid to transparent.
 
 [cursor]
 shape = "block"    # block | beam | underline
 blink = false
-smooth = true      # con trỏ trượt mượt
+smooth = true      # the cursor glides between cells
 
 [scrollback]
-lines = 5000       # càng lớn càng tốn RAM
+lines = 5000       # more lines use more memory
 
 [shell]
-program = ""       # ví dụ "pwsh", "wsl", "/bin/zsh"
+program = ""       # for example "pwsh", "wsl", "/bin/zsh"
 args = []
 working_directory = ""
 
@@ -47,7 +48,7 @@ always_show = true
 [selection]
 copy_on_select = false
 
-# Ghi đè từng màu của theme.
+# Override single colours of the theme.
 [colors]
 # background = "#000000"
 # foreground = "#ffffff"
@@ -56,13 +57,11 @@ copy_on_select = false
 # accent = "#f2b866"
 # ansi = ["#000000", "#ff5555"]
 
-# Phím tắt: "tổ hợp" = "hành động". Gán "none" để tắt một phím mặc định.
-# Hành động: new_tab, close_pane, next_tab, prev_tab, tab_1..tab_9,
-# split_right, split_down, focus_next, copy, paste, copy_or_interrupt,
-# font_bigger, font_smaller, font_reset, scroll_page_up, scroll_page_down,
-# scroll_top, scroll_bottom, fullscreen, open_config, clear_background
+# Key bindings: "keys" = "action". Use "none" to disable a default.
+# Actions: new_tab, close_pane, next_tab, prev_tab, tab_1..tab_9,
+# split_right, split_down, focus_next, zoom_pane, search, copy, paste,
+# copy_or_interrupt, font_bigger, font_smaller, font_reset, scroll_page_up,
+# scroll_page_down, scroll_top, scroll_bottom, fullscreen, open_config,
+# clear_background
 [keys]
-# "ctrl+shift+t" = "new_tab"
 # "ctrl+alt+enter" = "split_right"
-# "ctrl+shift+f" = "search"
-# "ctrl+shift+z" = "zoom_pane"
