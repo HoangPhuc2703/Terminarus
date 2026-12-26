@@ -27,6 +27,7 @@ pub enum Action {
     Fullscreen,
     OpenConfig,
     ClearBackground,
+    ChooseBackground,
     Search,
     ZoomPane,
 }
@@ -55,6 +56,7 @@ fn action(name: &str) -> Result<Option<Action>, String> {
         "fullscreen" => Fullscreen,
         "open_config" => OpenConfig,
         "clear_background" => ClearBackground,
+        "choose_background" => ChooseBackground,
         "search" => Search,
         "zoom_pane" => ZoomPane,
         _ => match name.strip_prefix("tab_").and_then(|n| n.parse::<usize>().ok()) {
@@ -141,6 +143,7 @@ impl Keymap {
             ("f11", "fullscreen"),
             ("ctrl+,", "open_config"),
             ("ctrl+shift+b", "clear_background"),
+            ("ctrl+shift+i", "choose_background"),
             ("ctrl+shift+f", "search"),
             ("ctrl+shift+z", "zoom_pane"),
         ];
