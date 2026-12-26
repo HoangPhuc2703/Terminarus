@@ -5,7 +5,7 @@ fn main() {
         let mut res = winresource::WindowsResource::new();
         res.set_icon("assets/terminarus.ico");
         if let Err(e) = res.compile() {
-            println!("cargo:warning=khong gan duoc icon: {e}");
+            println!("cargo:warning=could not embed the icon: {e}");
         }
     }
 }
