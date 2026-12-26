@@ -27,6 +27,8 @@ pub enum Action {
     Fullscreen,
     OpenConfig,
     ClearBackground,
+    Search,
+    ZoomPane,
 }
 
 fn action(name: &str) -> Result<Option<Action>, String> {
@@ -53,6 +55,8 @@ fn action(name: &str) -> Result<Option<Action>, String> {
         "fullscreen" => Fullscreen,
         "open_config" => OpenConfig,
         "clear_background" => ClearBackground,
+        "search" => Search,
+        "zoom_pane" => ZoomPane,
         _ => match name.strip_prefix("tab_").and_then(|n| n.parse::<usize>().ok()) {
             Some(n @ 1..=9) => Tab(n - 1),
             _ => return Err(format!("khong co hanh dong \"{name}\"")),
@@ -137,6 +141,8 @@ impl Keymap {
             ("f11", "fullscreen"),
             ("ctrl+,", "open_config"),
             ("ctrl+shift+b", "clear_background"),
+            ("ctrl+shift+f", "search"),
+            ("ctrl+shift+z", "zoom_pane"),
         ];
         if cfg!(windows) {
             defaults.extend([("ctrl+v", "paste"), ("ctrl+c", "copy_or_interrupt")]);
@@ -149,6 +155,7 @@ impl Keymap {
                 ("super+v", "paste"),
                 ("super+d", "split_right"),
                 ("super+shift+d", "split_down"),
+                ("super+f", "search"),
             ]);
         }
         let tabs: Vec<(String, String)> =
