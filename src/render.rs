@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use alacritty_terminal::vte::ansi::Rgb;
 use glow::HasContext;
 
-use crate::font::Fonts;
+use crate::font::{Fonts, Raster};
 
 const ATLAS: u32 = 1024;
 const FLOATS: usize = 13;
@@ -76,6 +76,8 @@ pub struct Renderer {
     screen: Option<glow::UniformLocation>,
     vertices: Vec<f32>,
     glyphs: HashMap<(char, bool, bool, bool), Option<Glyph>>,
+    /// Chữ ghép, tra theo mã hình thay vì ký tự.
+    ligatures: HashMap<(u16, bool, bool), Option<Glyph>>,
     /// Vị trí trống tiếp theo trong atlas: x, y, chiều cao hàng.
     shelf: (u32, u32, u32),
     atlas_full: bool,
@@ -151,6 +153,7 @@ impl Renderer {
                 screen,
                 vertices: Vec::new(),
                 glyphs: HashMap::new(),
+                ligatures: HashMap::new(),
                 shelf: (0, 0, 0),
                 atlas_full: false,
                 size: (1, 1),
@@ -164,6 +167,7 @@ impl Renderer {
     /// Gọi khi đổi font: bỏ toàn bộ ký tự đã lưu.
     pub fn clear_glyphs(&mut self) {
         self.glyphs.clear();
+        self.ligatures.clear();
         self.shelf = (0, 0, 0);
         self.atlas_full = false;
     }
@@ -269,41 +273,66 @@ impl Renderer {
         if let Some(g) = self.glyphs.get(&key) {
             return *g;
         }
-        let glyph = fonts.rasterize(key.0, key.1, key.2, key.3).and_then(|r| {
-            let (mut x, mut y, mut row) = self.shelf;
-            if r.width >= ATLAS || r.height >= ATLAS {
-                return None;
-            }
-            if x + r.width + 1 > ATLAS {
-                (x, y, row) = (0, y + row + 1, 0);
-            }
-            if y + r.height > ATLAS {
-                self.atlas_full = true;
-                return None;
-            }
-            self.shelf = (x + r.width + 1, y, row.max(r.height));
-            // SAFETY: vùng ghi nằm trong atlas, dữ liệu đủ width*height*4 byte.
-            unsafe {
-                self.gl.bind_texture(glow::TEXTURE_2D, Some(self.texture));
-                self.gl.tex_sub_image_2d(
-                    glow::TEXTURE_2D,
-                    0,
-                    x as i32,
-                    y as i32,
-                    r.width as i32,
-                    r.height as i32,
-                    glow::RGBA,
-                    glow::UNSIGNED_BYTE,
-                    glow::PixelUnpackData::Slice(Some(&r.pixels)),
-                );
-            }
-            Some(Glyph { x, y, width: r.width, height: r.height, left: r.left, top: r.top, colored: r.colored })
-        });
+        let glyph = fonts.rasterize(key.0, key.1, key.2, key.3).and_then(|r| self.upload(r));
         // Atlas đầy thì đừng ghi nhớ "không có", để khung sau vẽ lại được.
         if glyph.is_some() || !self.atlas_full {
             self.glyphs.insert(key, glyph);
         }
         glyph
+    }
+
+    /// Chép một hình vào chỗ trống kế tiếp của atlas.
+    fn upload(&mut self, r: Raster) -> Option<Glyph> {
+        let (mut x, mut y, mut row) = self.shelf;
+        if r.width >= ATLAS || r.height >= ATLAS {
+            return None;
+        }
+        if x + r.width + 1 > ATLAS {
+            (x, y, row) = (0, y + row + 1, 0);
+        }
+        if y + r.height > ATLAS {
+            self.atlas_full = true;
+            return None;
+        }
+        self.shelf = (x + r.width + 1, y, row.max(r.height));
+        // SAFETY: vùng ghi nằm trong atlas, dữ liệu đủ width*height*4 byte.
+        unsafe {
+            self.gl.bind_texture(glow::TEXTURE_2D, Some(self.texture));
+            self.gl.tex_sub_image_2d(
+                glow::TEXTURE_2D,
+                0,
+                x as i32,
+                y as i32,
+                r.width as i32,
+                r.height as i32,
+                glow::RGBA,
+                glow::UNSIGNED_BYTE,
+                glow::PixelUnpackData::Slice(Some(&r.pixels)),
+            );
+        }
+        Some(Glyph { x, y, width: r.width, height: r.height, left: r.left, top: r.top, colored: r.colored })
+    }
+
+    /// Vẽ một hình chữ ghép. Hình được phép rộng hơn một ô nên không thu nhỏ.
+    #[allow(clippy::too_many_arguments)]
+    pub fn ligature(&mut self, fonts: &mut Fonts, id: u16, bold: bool, italic: bool, x: f32, y: f32, color: Rgb) {
+        let key = (id, bold, italic);
+        let glyph = match self.ligatures.get(&key) {
+            Some(g) => *g,
+            None => {
+                let g = fonts.rasterize_glyph(id, bold, italic).and_then(|r| self.upload(r));
+                if g.is_some() || !self.atlas_full {
+                    self.ligatures.insert(key, g);
+                }
+                g
+            }
+        };
+        let Some(g) = glyph else { return };
+        let a = ATLAS as f32;
+        let uv = [g.x as f32 / a, g.y as f32 / a, (g.x + g.width) as f32 / a, (g.y + g.height) as f32 / a];
+        let (gx, gy) = ((x + g.left as f32).round(), y + fonts.baseline - g.top as f32);
+        let mode = if g.colored { 2.0 } else { 1.0 };
+        self.quad(gx, gy, g.width as f32, g.height as f32, uv, premultiplied(color, 1.0), mode);
     }
 
     /// Vẽ một ký tự vào ô có góc trên trái (x, y), rộng `cells` ô.
