@@ -5,6 +5,7 @@ mod app;
 mod background;
 mod chrome;
 mod config;
+mod dialog;
 mod font;
 mod gpu;
 mod keys;

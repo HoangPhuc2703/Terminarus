@@ -17,6 +17,8 @@ use crate::config::Config;
 pub enum UserEvent {
     Term(u64, Event),
     ConfigChanged,
+    /// Hộp thoại chọn ảnh vừa đóng.
+    PicturePicked(Result<Option<std::path::PathBuf>, String>),
 }
 
 #[derive(Clone)]
