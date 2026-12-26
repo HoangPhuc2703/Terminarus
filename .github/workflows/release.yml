@@ -1,0 +1,19 @@
+name: Release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test --release
+      - run: ./scripts/package.ps1
+        shell: pwsh
+      - run: gh release create "$env:GITHUB_REF_NAME" (Get-ChildItem dist\*.zip, dist\*.sha256) --title "Terminarus $env:GITHUB_REF_NAME" --generate-notes
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
