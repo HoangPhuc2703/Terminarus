@@ -31,6 +31,7 @@ use crate::config::{BackgroundConfig, Config, Theme, SAMPLE};
 use crate::font::Fonts;
 use crate::keys::{self, Action, Keymap};
 use crate::layout::{Divider, Node, Rect};
+use crate::links::{self, Link};
 use crate::pane::{term_config, Pane, Size, UserEvent};
 use crate::render::Renderer;
 use crate::search::Search;
@@ -95,6 +96,8 @@ pub struct App {
     pressed: Option<MouseButton>,
     selecting: bool,
     search: Option<Search>,
+    /// Liên kết đang được trỏ tới khi giữ Ctrl, kèm ô chứa nó.
+    link: Option<(u64, Link)>,
     drag: Option<Drag>,
     divider_click: Instant,
     last_click: (Instant, u8),
@@ -143,6 +146,7 @@ impl App {
             pressed: None,
             selecting: false,
             search: None,
+            link: None,
             drag: None,
             divider_click: Instant::now() - BLINK,
             last_click: (Instant::now(), 0),
@@ -683,6 +687,34 @@ impl App {
         }
     }
 
+    /// Liên kết dưới con trỏ chuột, chỉ khi đang giữ Ctrl (Cmd trên macOS).
+    fn link_under_mouse(&self) -> Option<(u64, Link)> {
+        let held = if cfg!(target_os = "macos") { self.mods.super_key() } else { self.mods.control_key() };
+        if !held || self.pressed.is_some() || self.drag.is_some() {
+            return None;
+        }
+        let (x, y) = self.mouse;
+        let (id, rect) = self.pane_rects().into_iter().find(|(_, r)| r.contains(x, y))?;
+        let (pane, fonts) = (self.panes.get(&id)?, self.fonts.as_ref()?);
+        let fx = (x - rect.x - self.padding()) / fonts.cell_width;
+        let fy = (y - rect.y - self.padding()) / fonts.cell_height;
+        let (col, row) = (fx as usize, fy as usize);
+        if fx < 0.0 || fy < 0.0 || col >= pane.size.cols || row >= pane.size.rows {
+            return None;
+        }
+        let term = pane.term.lock();
+        let point = viewport_to_point(term.grid().display_offset(), Point::new(row, Column(col)));
+        Some((id, links::at(&term, point)?))
+    }
+
+    fn update_link(&mut self) {
+        let link = self.link_under_mouse();
+        if link != self.link {
+            self.link = link;
+            self.dirty = true;
+        }
+    }
+
     fn open_config(&mut self) {
         let path = &self.options.config_path;
         if !path.exists() {
@@ -817,6 +849,8 @@ impl App {
         let smooth = if self.config.cursor.smooth { 0.35 } else { 1.0 };
         let content = self.content_rect();
         self.drop_stale_search();
+        // Nội dung có thể vừa cuộn hoặc đổi dưới con trỏ.
+        self.link = self.link_under_mouse();
         // Có chữ mới thì dò lại, nhưng không tự cuộn đi chỗ người dùng đang xem.
         if let Some(search) = self.search.as_mut().filter(|s| s.stale) {
             if let Some(pane) = self.panes.get(&search.pane) {
@@ -837,8 +871,9 @@ impl App {
                 pane.acknowledge();
                 let focused = self.focused && focus == Some(id);
                 let marks = self.search.as_ref().filter(|s| s.pane == id);
+                let link = self.link.as_ref().filter(|(p, _)| *p == id).map(|(_, l)| &l.range);
                 self.animating |=
-                    draw_pane(renderer, fonts, theme, pane, rect, padding, focused, self.blink_on, smooth, marks);
+                    draw_pane(renderer, fonts, theme, pane, rect, padding, focused, self.blink_on, smooth, marks, link);
             }
         }
 
@@ -889,6 +924,17 @@ impl App {
                 let caret = left + tail.chars().count() as f32 * cw;
                 renderer.rect(caret, ty, (cw * 0.15).max(1.0), ch, theme.cursor, 1.0);
             }
+        }
+
+        // Địa chỉ thật ở góc dưới trái, để biết sẽ mở gì trước khi nhấp.
+        if let Some((_, link)) = &self.link {
+            let (cw, ch) = (fonts.cell_width, fonts.cell_height);
+            let max = ((width as f32 / cw) as usize).saturating_sub(4);
+            let w = (link.url.chars().count().min(max) as f32 + 2.0) * cw;
+            let h = (ch * 1.4).round();
+            let y = height as f32 - h - 4.0;
+            renderer.round(4.0, y, w, h, h / 4.0, 0.0, mix(theme.bg, theme.fg, 0.12), 0.97);
+            draw_text(renderer, fonts, &link.url, 4.0 + cw, y + ((h - ch) / 2.0).round(), max, theme.fg, false);
         }
 
         if let Some(splash) = &self.splash {
@@ -991,6 +1037,15 @@ impl App {
             self.tabs[self.active].focus = id;
             self.dirty = true;
         }
+        if button == MouseButton::Left {
+            if let Some((_, link)) = self.link_under_mouse() {
+                if let Err(e) = links::open(&link.url) {
+                    self.error = Some(format!("cannot open link: {e}"));
+                    self.dirty = true;
+                }
+                return;
+            }
+        }
         self.drop_stale_search();
         self.pressed = Some(button);
         if self.mouse_grabbed() {
@@ -1089,12 +1144,14 @@ impl App {
                 .then(|| self.divider_at(x, y).map(|d| d.side_by_side))
                 .flatten()
         });
+        let link = edge.is_none() && hover.is_none() && self.link_under_mouse().is_some();
         if let Some(g) = &self.gfx {
             g.window.set_cursor(match edge {
                 Some(d) => CursorIcon::from(d),
                 None if divider == Some(true) => CursorIcon::ColResize,
                 None if divider == Some(false) => CursorIcon::RowResize,
                 None if hover.is_some() => CursorIcon::Default,
+                None if link => CursorIcon::Pointer,
                 None => CursorIcon::Text,
             });
         }
@@ -1309,7 +1366,11 @@ impl ApplicationHandler<UserEvent> for App {
                     }
                 }
             }
-            WindowEvent::ModifiersChanged(m) => self.mods = m.state(),
+            WindowEvent::ModifiersChanged(m) => {
+                self.mods = m.state();
+                self.hover();
+                self.update_link();
+            }
             WindowEvent::KeyboardInput { event, is_synthetic: false, .. } if event.state == ElementState::Pressed => {
                 self.blink_on = true;
                 self.blink_at = Instant::now() + BLINK;
@@ -1343,6 +1404,7 @@ impl ApplicationHandler<UserEvent> for App {
             WindowEvent::CursorMoved { position, .. } => {
                 self.mouse = (position.x as f32, position.y as f32);
                 self.hover();
+                self.update_link();
                 if self.drag.is_some() {
                     self.drag_divider();
                 } else if self.pressed.is_some() || self.hover.is_none() {

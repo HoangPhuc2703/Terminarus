@@ -9,6 +9,7 @@ mod font;
 mod gpu;
 mod keys;
 mod layout;
+mod links;
 mod pane;
 mod render;
 mod search;
