@@ -1,8 +1,12 @@
 //! Tìm font hệ thống và vẽ từng ký tự ra bitmap.
+use std::collections::HashMap;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use fontdb::{Database, Family, Query, Style, Weight};
 use swash::scale::{image::Content, Render, ScaleContext, Source, StrikeWith};
+use swash::shape::ShapeContext;
+use swash::text::Script;
 use swash::zeno::{Angle, Format, Transform};
 use swash::{FontRef, Setting, Tag};
 
@@ -31,7 +35,14 @@ pub struct Raster {
     pub colored: bool,
 }
 
+/// Một hình chữ sau khi ghép: (ô tính từ đầu đoạn, mã hình, lệch ngang).
+pub type Shaped = Rc<[(usize, u16, f32)]>;
+
 pub struct Fonts {
+    ligatures: bool,
+    shaper: ShapeContext,
+    /// Kết quả xếp chữ đã tính, theo (đoạn chữ, đậm, nghiêng).
+    shaped: HashMap<(String, bool, bool), Shaped>,
     db: Database,
     /// thường, đậm, nghiêng, đậm nghiêng
     faces: Vec<Face>,
@@ -51,6 +62,9 @@ const MONO: &[&str] = &[
     "Cascadia Mono", "Cascadia Code", "Consolas", "SF Mono", "Menlo", "DejaVu Sans Mono",
     "Liberation Mono", "Noto Sans Mono", "Courier New",
 ];
+
+/// Font có chữ ghép, được ưu tiên khi bật `ligatures` và người dùng không chọn font.
+const LIGATURE_MONO: &str = "Cascadia Code";
 
 const UI: &[&str] = &[
     "Segoe UI Variable Text", "Segoe UI", ".AppleSystemUIFont", "Helvetica Neue", "Inter", "Cantarell", "Noto Sans",
@@ -99,7 +113,7 @@ fn load_id(db: &Database, id: fontdb::ID) -> Option<Face> {
 }
 
 impl Fonts {
-    pub fn new(family: &str, px: f32, line_height: f32) -> Result<Self, String> {
+    pub fn new(family: &str, px: f32, line_height: f32, ligatures: bool) -> Result<Self, String> {
         let mut db = Database::new();
         db.load_system_fonts();
         let mut names: Vec<&str> = Vec::new();
@@ -108,6 +122,9 @@ impl Fonts {
                 return Err(format!("font \"{family}\" not found"));
             }
             names.push(family);
+        }
+        if ligatures {
+            names.push(LIGATURE_MONO);
         }
         names.extend_from_slice(MONO);
 
@@ -125,6 +142,9 @@ impl Fonts {
             nerd_family(&db).into_iter().chain(FALLBACK.iter().map(|s| s.to_string())).collect();
         let ui = UI.iter().find_map(|n| load(&db, n, false, false));
         let mut fonts = Self {
+            ligatures,
+            shaper: ShapeContext::new(),
+            shaped: HashMap::new(),
             ui,
             db,
             faces,
@@ -198,47 +218,97 @@ impl Fonts {
             None if ui_glyph.is_some() => self.ui.as_ref()?,
             None => &self.faces[style],
         };
-        let font = face.font()?;
-        let wght = Tag::from_be_bytes(*b"wght");
-        let variable = font.variations().any(|v| v.tag() == wght);
-        let mut scaler = self
-            .context
-            .builder(font)
-            .size(self.px)
-            .hint(false)
-            .variations([Setting { tag: wght, value: if bold { 700.0 } else { 400.0 } }])
-            .build();
-        let mut render = Render::new(&[
-            Source::ColorOutline(0),
-            Source::ColorBitmap(StrikeWith::BestFit),
-            Source::Outline,
-        ]);
-        render.format(Format::Alpha);
-        if bold && !variable && face.weight < 600 {
-            render.embolden(self.px / 32.0);
-        }
-        if italic && !face.italic {
-            render.transform(Some(Transform::skew(Angle::from_degrees(12.0), Angle::ZERO)));
-        }
-        let image = render.render(&mut scaler, glyph)?;
-        let (width, height) = (image.placement.width, image.placement.height);
-        if width == 0 || height == 0 {
-            return None;
-        }
-        let colored = image.content == Content::Color;
-        let pixels = if colored {
-            image
-                .data
-                .chunks_exact(4)
-                .flat_map(|p| {
-                    let a = p[3] as u16;
-                    let mul = |v: u8| (v as u16 * a / 255) as u8;
-                    [mul(p[0]), mul(p[1]), mul(p[2]), p[3]]
-                })
-                .collect()
-        } else {
-            image.data.iter().flat_map(|&a| [a, a, a, a]).collect()
-        };
-        Some(Raster { left: image.placement.left, top: image.placement.top, width, height, pixels, colored })
+        render(&mut self.context, face, glyph, self.px, bold, italic)
     }
+
+    /// Vẽ một hình chữ theo mã trong font chính (dùng cho chữ ghép).
+    pub fn rasterize_glyph(&mut self, glyph: u16, bold: bool, italic: bool) -> Option<Raster> {
+        let face = &self.faces[bold as usize + 2 * italic as usize];
+        render(&mut self.context, face, glyph, self.px, bold, italic)
+    }
+
+    /// Xếp một đoạn ký hiệu ASCII. Trả về rỗng nếu font không đổi hình nào,
+    /// khi đó cứ vẽ từng ký tự như thường.
+    pub fn shape(&mut self, text: &str, bold: bool, italic: bool) -> Shaped {
+        if !self.ligatures {
+            return Rc::from([]);
+        }
+        let key = (text.to_string(), bold, italic);
+        if let Some(done) = self.shaped.get(&key) {
+            return done.clone();
+        }
+        let mut out = Vec::new();
+        let mut changed = false;
+        if let Some(font) = self.faces[bold as usize + 2 * italic as usize].font() {
+            let charmap = font.charmap();
+            let mut shaper = self
+                .shaper
+                .builder(font)
+                .script(Script::Latin)
+                .size(self.px)
+                .features([("calt", 1u16), ("liga", 1u16)])
+                .build();
+            shaper.add_str(text);
+            shaper.shape_with(|cluster| {
+                // Đoạn chỉ có ASCII nên vị trí byte cũng là vị trí ô.
+                let column = cluster.source.start as usize;
+                let original = text[column..].chars().next().map(|c| charmap.map(c));
+                for g in cluster.glyphs {
+                    changed |= original != Some(g.id);
+                    out.push((column, g.id, g.x));
+                }
+            });
+        }
+        let done: Shaped = if changed { out.into() } else { Rc::from([]) };
+        // Chặn trên để bộ nhớ không phình khi màn hình đầy ký hiệu ngẫu nhiên.
+        if self.shaped.len() >= 4096 {
+            self.shaped.clear();
+        }
+        self.shaped.insert(key, done.clone());
+        done
+    }
+}
+
+fn render(context: &mut ScaleContext, face: &Face, glyph: u16, px: f32, bold: bool, italic: bool) -> Option<Raster> {
+    let font = face.font()?;
+    let wght = Tag::from_be_bytes(*b"wght");
+    let variable = font.variations().any(|v| v.tag() == wght);
+    let mut scaler = context
+        .builder(font)
+        .size(px)
+        .hint(false)
+        .variations([Setting { tag: wght, value: if bold { 700.0 } else { 400.0 } }])
+        .build();
+    let mut render = Render::new(&[
+        Source::ColorOutline(0),
+        Source::ColorBitmap(StrikeWith::BestFit),
+        Source::Outline,
+    ]);
+    render.format(Format::Alpha);
+    if bold && !variable && face.weight < 600 {
+        render.embolden(px / 32.0);
+    }
+    if italic && !face.italic {
+        render.transform(Some(Transform::skew(Angle::from_degrees(12.0), Angle::ZERO)));
+    }
+    let image = render.render(&mut scaler, glyph)?;
+    let (width, height) = (image.placement.width, image.placement.height);
+    if width == 0 || height == 0 {
+        return None;
+    }
+    let colored = image.content == Content::Color;
+    let pixels = if colored {
+        image
+            .data
+            .chunks_exact(4)
+            .flat_map(|p| {
+                let a = p[3] as u16;
+                let mul = |v: u8| (v as u16 * a / 255) as u8;
+                [mul(p[0]), mul(p[1]), mul(p[2]), p[3]]
+            })
+            .collect()
+    } else {
+        image.data.iter().flat_map(|&a| [a, a, a, a]).collect()
+    };
+    Some(Raster { left: image.placement.left, top: image.placement.top, width, height, pixels, colored })
 }
