@@ -9,6 +9,7 @@ use crate::font::Fonts;
 use crate::layout::Rect;
 use crate::pane::Pane;
 use crate::render::Renderer;
+use crate::search::Search;
 
 pub fn mix(a: Rgb, b: Rgb, t: f32) -> Rgb {
     let f = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t) as u8;
@@ -61,6 +62,7 @@ pub fn draw_pane(
     focused: bool,
     blink_on: bool,
     smooth: f32,
+    marks: Option<&Search>,
 ) -> bool {
     let (cw, ch) = (fonts.cell_width, fonts.cell_height);
     let (ox, oy) = (rect.x + padding, rect.y + padding);
@@ -111,7 +113,17 @@ pub fn draw_pane(
         if selected {
             bg = theme.selection;
         }
-        if selected || bg != theme.bg {
+        // Kết quả tìm kiếm: kết quả đang chọn tô đặc, còn lại tô nhạt.
+        let found = marks.and_then(|s| {
+            let i = s.matches.partition_point(|m| *m.end() < item.point);
+            s.matches.get(i).filter(|m| m.contains(&item.point)).map(|_| i == s.current)
+        });
+        match found {
+            Some(true) => (fg, bg) = (theme.bg, theme.accent),
+            Some(false) => bg = mix(theme.bg, theme.accent, 0.35),
+            None => {}
+        }
+        if selected || found.is_some() || bg != theme.bg {
             renderer.rect(x, y, cw, ch, bg, 1.0);
         }
         if flags.intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER | Flags::HIDDEN) {
