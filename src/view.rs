@@ -1,0 +1,196 @@
+//! Biến trạng thái terminal thành các hình cần vẽ.
+use alacritty_terminal::term::cell::Flags;
+use alacritty_terminal::term::color::Colors;
+use alacritty_terminal::term::TermMode;
+use alacritty_terminal::vte::ansi::{Color, CursorShape, NamedColor, Rgb};
+
+use crate::config::Theme;
+use crate::font::Fonts;
+use crate::layout::Rect;
+use crate::pane::Pane;
+use crate::render::Renderer;
+
+pub fn mix(a: Rgb, b: Rgb, t: f32) -> Rgb {
+    let f = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t) as u8;
+    Rgb { r: f(a.r, b.r), g: f(a.g, b.g), b: f(a.b, b.b) }
+}
+
+/// Màu theo chỉ số xterm 256 (kèm các màu đặc biệt của alacritty).
+pub fn indexed(i: usize, theme: &Theme, overrides: Option<&Colors>) -> Rgb {
+    if let Some(c) = overrides.and_then(|o| o[i]) {
+        return c;
+    }
+    match i {
+        0..=15 => theme.ansi[i],
+        16..=231 => {
+            let v = i - 16;
+            let level = |n: usize| if n == 0 { 0 } else { (n * 40 + 55) as u8 };
+            Rgb { r: level(v / 36), g: level(v / 6 % 6), b: level(v % 6) }
+        }
+        232..=255 => {
+            let g = ((i - 232) * 10 + 8) as u8;
+            Rgb { r: g, g, b: g }
+        }
+        i if i == NamedColor::Background as usize => theme.bg,
+        i if i == NamedColor::Cursor as usize => theme.cursor,
+        i if (NamedColor::DimBlack as usize..=NamedColor::DimWhite as usize).contains(&i) => {
+            mix(theme.ansi[i - NamedColor::DimBlack as usize], theme.bg, 0.35)
+        }
+        i if i == NamedColor::DimForeground as usize => mix(theme.fg, theme.bg, 0.35),
+        _ => theme.fg,
+    }
+}
+
+fn resolve(color: Color, theme: &Theme, colors: &Colors) -> Rgb {
+    match color {
+        Color::Spec(c) => c,
+        Color::Indexed(i) => indexed(i as usize, theme, Some(colors)),
+        Color::Named(n) => indexed(n as usize, theme, Some(colors)),
+    }
+}
+
+/// Vẽ một ô terminal. Trả về true nếu con trỏ còn đang trượt.
+#[allow(clippy::too_many_arguments)]
+pub fn draw_pane(
+    renderer: &mut Renderer,
+    fonts: &mut Fonts,
+    theme: &Theme,
+    pane: &mut Pane,
+    rect: Rect,
+    padding: f32,
+    focused: bool,
+    blink_on: bool,
+    smooth: f32,
+) -> bool {
+    let (cw, ch) = (fonts.cell_width, fonts.cell_height);
+    let (ox, oy) = (rect.x + padding, rect.y + padding);
+    let term = pane.term.lock();
+    let content = term.renderable_content();
+    let offset = content.display_offset as i32;
+    let selection = content.selection;
+    let cursor = content.cursor;
+    let colors = content.colors;
+    let blinking = term.cursor_style().blinking;
+
+    let cursor_row = cursor.point.line.0 + offset;
+    let cursor_visible = cursor.shape != CursorShape::Hidden
+        && content.mode.contains(TermMode::SHOW_CURSOR)
+        && (0..pane.size.rows as i32).contains(&cursor_row);
+    let solid_block = focused && cursor.shape == CursorShape::Block;
+
+    // Vị trí con trỏ hiển thị, trượt dần tới đích.
+    let mut moving = false;
+    let mut at = (ox + cursor.point.column.0 as f32 * cw, oy + cursor_row as f32 * ch);
+    if let (Some(prev), true) = (pane.cursor_at, smooth < 1.0) {
+        let next = (prev.0 + (at.0 - prev.0) * smooth, prev.1 + (at.1 - prev.1) * smooth);
+        if (next.0 - at.0).abs() > 0.5 || (next.1 - at.1).abs() > 0.5 {
+            at = next;
+            moving = true;
+        }
+    }
+    pane.cursor_at = Some(at);
+    let show = cursor_visible && (blink_on || !blinking || !focused);
+
+    let mut cells = Vec::with_capacity(pane.size.cols * pane.size.rows);
+    for item in content.display_iter {
+        let row = item.point.line.0 + offset;
+        let col = item.point.column.0;
+        let cell = item.cell;
+        let flags = cell.flags;
+        let (x, y) = (ox + col as f32 * cw, oy + row as f32 * ch);
+
+        let mut fg = resolve(cell.fg, theme, colors);
+        let mut bg = resolve(cell.bg, theme, colors);
+        if flags.contains(Flags::DIM) {
+            fg = mix(fg, bg, 0.35);
+        }
+        if flags.contains(Flags::INVERSE) {
+            std::mem::swap(&mut fg, &mut bg);
+        }
+        let selected = selection.is_some_and(|s| s.contains(item.point));
+        if selected {
+            bg = theme.selection;
+        }
+        if selected || bg != theme.bg {
+            renderer.rect(x, y, cw, ch, bg, 1.0);
+        }
+        if flags.intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER | Flags::HIDDEN) {
+            continue;
+        }
+        cells.push((item.point, x, y, fg, flags, cell.c, cell.zerowidth().map(<[char]>::to_vec)));
+    }
+
+    // Con trỏ khối nằm dưới chữ.
+    if show && solid_block {
+        renderer.rect(at.0, at.1, cw, ch, theme.cursor, 1.0);
+    }
+
+    let line = (ch / 16.0).round().max(1.0);
+    for (point, x, y, mut fg, flags, c, zerowidth) in cells {
+        let wide = if flags.contains(Flags::WIDE_CHAR) { 2.0 } else { 1.0 };
+        if show && solid_block && !moving && point == cursor.point {
+            fg = theme.bg;
+        }
+        let (bold, italic) = (flags.contains(Flags::BOLD), flags.contains(Flags::ITALIC));
+        renderer.text_cell(fonts, c, bold, italic, x, y, wide, fg);
+        for z in zerowidth.into_iter().flatten() {
+            renderer.text_cell(fonts, z, bold, italic, x, y, wide, fg);
+        }
+        if flags.intersects(Flags::ALL_UNDERLINES) {
+            renderer.rect(x, y + fonts.baseline + line, cw * wide, line, fg, 1.0);
+            if flags.contains(Flags::DOUBLE_UNDERLINE) {
+                renderer.rect(x, y + fonts.baseline + line * 3.0, cw * wide, line, fg, 1.0);
+            }
+        }
+        if flags.contains(Flags::STRIKEOUT) {
+            renderer.rect(x, y + (ch / 2.0).round(), cw * wide, line, fg, 1.0);
+        }
+    }
+
+    if show && !solid_block {
+        let (x, y) = at;
+        match cursor.shape {
+            CursorShape::Beam => renderer.rect(x, y, line * 2.0, ch, theme.cursor, 1.0),
+            CursorShape::Underline => renderer.rect(x, y + ch - line * 2.0, cw, line * 2.0, theme.cursor, 1.0),
+            // Ô không được chọn: chỉ vẽ viền.
+            _ => {
+                renderer.rect(x, y, cw, line, theme.cursor, 1.0);
+                renderer.rect(x, y + ch - line, cw, line, theme.cursor, 1.0);
+                renderer.rect(x, y, line, ch, theme.cursor, 1.0);
+                renderer.rect(x + cw - line, y, line, ch, theme.cursor, 1.0);
+            }
+        }
+    }
+
+    // Thanh cuộn chỉ hiện khi đang xem lại lịch sử.
+    if offset > 0 {
+        use alacritty_terminal::grid::Dimensions;
+        let history = term.grid().history_size() as f32;
+        let rows = pane.size.rows as f32;
+        let h = (rect.h * rows / (rows + history)).max(24.0);
+        let y = rect.y + (rect.h - h) * (1.0 - offset as f32 / history.max(1.0));
+        renderer.rect(rect.x + rect.w - 4.0, y, 3.0, h, theme.muted, 0.8);
+    }
+
+    moving
+}
+
+/// Vẽ một dòng chữ giao diện, cắt ở `max` ô.
+#[allow(clippy::too_many_arguments)]
+pub fn draw_text(
+    renderer: &mut Renderer,
+    fonts: &mut Fonts,
+    text: &str,
+    x: f32,
+    y: f32,
+    max: usize,
+    color: Rgb,
+    bold: bool,
+) {
+    let count = text.chars().count();
+    let shown = if count > max { max.saturating_sub(1) } else { count };
+    let tail = (count > max).then_some('…');
+    for (i, c) in text.chars().take(shown).chain(tail).enumerate() {
+        renderer.text_cell(fonts, c, bold, false, x + i as f32 * fonts.cell_width, y, 1.0, color);
+    }
+}
