@@ -45,11 +45,13 @@ pub struct FontConfig {
     pub family: String,
     pub size: f32,
     pub line_height: f32,
+    /// Ghép ký hiệu như -> và != nếu font hỗ trợ.
+    pub ligatures: bool,
 }
 
 impl Default for FontConfig {
     fn default() -> Self {
-        Self { family: String::new(), size: 12.0, line_height: 1.1 }
+        Self { family: String::new(), size: 12.0, line_height: 1.1, ligatures: true }
     }
 }
 
