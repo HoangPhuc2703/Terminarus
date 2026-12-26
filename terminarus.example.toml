@@ -16,6 +16,7 @@ blur = 0           # 0 - 50
 family = ""        # empty = pick one (Cascadia Mono, Menlo, DejaVu Sans Mono...)
 size = 12.0
 line_height = 1.1
+ligatures = true   # join -> => != >= when the font can (Cascadia Code, Fira Code, JetBrains Mono)
 
 [window]
 columns = 110
