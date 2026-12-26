@@ -1,0 +1,3 @@
+# Nhung thu vien C++ vao exe de may chua cai Visual C++ Redistributable van chay.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
