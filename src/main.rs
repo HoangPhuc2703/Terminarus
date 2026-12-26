@@ -1,0 +1,83 @@
+// Bản release trên Windows không mở kèm cửa sổ console.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
+mod app;
+mod background;
+mod chrome;
+mod config;
+mod font;
+mod gpu;
+mod keys;
+mod layout;
+mod pane;
+mod render;
+mod splash;
+mod view;
+
+use std::path::PathBuf;
+use std::time::Duration;
+
+use winit::event_loop::EventLoop;
+
+const HELP: &str = "terminarus [--config FILE] [--send LENH]... [--screenshot ANH.bmp [--after MS]]";
+
+fn options() -> Result<app::Options, String> {
+    let mut o = app::Options {
+        config_path: config::Config::default_path(),
+        send: Vec::new(),
+        screenshot: None,
+        screenshot_after: Duration::from_millis(6000),
+    };
+    let mut args = std::env::args().skip(1);
+    while let Some(arg) = args.next() {
+        let mut value = || args.next().ok_or(format!("thieu gia tri cho {arg}"));
+        match arg.as_str() {
+            "--config" => o.config_path = PathBuf::from(value()?),
+            "--send" => o.send.push(value()?),
+            "--screenshot" => o.screenshot = Some(PathBuf::from(value()?)),
+            "--after" => o.screenshot_after = Duration::from_millis(value()?.parse().map_err(|_| HELP)?),
+            _ => return Err(HELP.to_string()),
+        }
+    }
+    Ok(o)
+}
+
+/// Theo dõi file cấu hình, đổi thì báo cho giao diện.
+fn watch(path: PathBuf, proxy: winit::event_loop::EventLoopProxy<pane::UserEvent>) {
+    std::thread::spawn(move || {
+        let stamp = |p: &PathBuf| std::fs::metadata(p).and_then(|m| Ok((m.modified()?, m.len()))).ok();
+        let mut last = stamp(&path);
+        loop {
+            std::thread::sleep(Duration::from_millis(700));
+            let now = stamp(&path);
+            if now != last {
+                last = now;
+                if proxy.send_event(pane::UserEvent::ConfigChanged).is_err() {
+                    return;
+                }
+            }
+        }
+    });
+}
+
+fn run() -> Result<(), String> {
+    let options = options()?;
+    alacritty_terminal::tty::setup_env();
+    // SAFETY: chưa có luồng nào khác đọc biến môi trường.
+    unsafe { std::env::set_var("TERM", "xterm-256color") };
+    let event_loop = EventLoop::<pane::UserEvent>::with_user_event().build().map_err(|e| e.to_string())?;
+    let proxy = event_loop.create_proxy();
+    watch(options.config_path.clone(), proxy.clone());
+    let mut app = app::App::new(options, proxy);
+    event_loop.run_app(&mut app).map_err(|e| e.to_string())?;
+    app.failure.map_or(Ok(()), Err)
+}
+
+fn main() {
+    if let Err(e) = run() {
+        eprintln!("terminarus: {e}");
+        // Không có console thì ghi ra file để còn tra được.
+        let _ = std::fs::write(std::env::temp_dir().join("terminarus-error.log"), &e);
+        std::process::exit(1);
+    }
+}
