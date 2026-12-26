@@ -1,4 +1,5 @@
 //! Biến trạng thái terminal thành các hình cần vẽ.
+use alacritty_terminal::index::Point;
 use alacritty_terminal::term::cell::Flags;
 use alacritty_terminal::term::color::Colors;
 use alacritty_terminal::term::search::Match;
@@ -140,13 +141,50 @@ pub fn draw_pane(
     }
 
     let line = (ch / 16.0).round().max(1.0);
-    for (point, x, y, mut fg, flags, c, zerowidth) in cells {
-        let wide = if flags.contains(Flags::WIDE_CHAR) { 2.0 } else { 1.0 };
-        if show && solid_block && !moving && point == cursor.point {
-            fg = theme.bg;
+    for cell in &mut cells {
+        if show && solid_block && !moving && cell.0 == cursor.point {
+            cell.3 = theme.bg;
         }
+    }
+    // Các đoạn ký hiệu liền nhau được xếp chữ chung để ghép. Ô có con trỏ đứng riêng,
+    // để khi sửa vẫn thấy đúng từng ký tự.
+    let style = |f: Flags| (f.contains(Flags::BOLD), f.contains(Flags::ITALIC));
+    let joins = |c: &(Point, f32, f32, Rgb, Flags, char, Option<Vec<char>>)| {
+        is_symbol(c.5) && c.6.is_none() && !(cursor_visible && c.0 == cursor.point)
+    };
+    let mut drawn = vec![false; cells.len()];
+    let mut start = 0;
+    while start < cells.len() {
+        let mut end = start + 1;
+        if joins(&cells[start]) {
+            while end < cells.len() && joins(&cells[end]) && {
+                let (a, b) = (&cells[end - 1], &cells[end]);
+                b.0.line == a.0.line && b.0.column.0 == a.0.column.0 + 1 && b.3 == a.3 && style(b.4) == style(a.4)
+            } {
+                end += 1;
+            }
+        }
+        if end - start > 1 {
+            let text: String = cells[start..end].iter().map(|c| c.5).collect();
+            let (_, x, y, fg, flags, ..) = cells[start];
+            let (bold, italic) = style(flags);
+            let shaped = fonts.shape(&text, bold, italic);
+            if !shaped.is_empty() {
+                for &(column, id, dx) in shaped.iter() {
+                    renderer.ligature(fonts, id, bold, italic, x + column as f32 * cw + dx, y, fg);
+                }
+                drawn[start..end].fill(true);
+            }
+        }
+        start = end;
+    }
+
+    for ((point, x, y, fg, flags, c, zerowidth), drawn) in cells.into_iter().zip(drawn) {
+        let wide = if flags.contains(Flags::WIDE_CHAR) { 2.0 } else { 1.0 };
         let (bold, italic) = (flags.contains(Flags::BOLD), flags.contains(Flags::ITALIC));
-        renderer.text_cell(fonts, c, bold, italic, x, y, wide, fg);
+        if !drawn {
+            renderer.text_cell(fonts, c, bold, italic, x, y, wide, fg);
+        }
         for z in zerowidth.into_iter().flatten() {
             renderer.text_cell(fonts, z, bold, italic, x, y, wide, fg);
         }
@@ -187,6 +225,11 @@ pub fn draw_pane(
     }
 
     moving
+}
+
+/// Ký tự có thể tham gia chữ ghép khi lập trình.
+fn is_symbol(c: char) -> bool {
+    c.is_ascii_punctuation() && !matches!(c, '"' | '\'' | '`' | ',')
 }
 
 /// Vẽ một dòng chữ giao diện, cắt ở `max` ô.
