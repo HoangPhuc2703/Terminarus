@@ -489,7 +489,16 @@ impl App {
     }
 
     fn paste(&mut self) {
-        let Some(text) = self.clipboard().and_then(|c| c.get_text().ok()) else { return };
+        let Some(text) = self.clipboard().and_then(|c| c.get_text().ok()).filter(|t| !t.is_empty()) else {
+            // Clipboard không có chữ (thường là ảnh): chuyển Ctrl+V cho chương trình bên trong,
+            // ví dụ Claude Code tự đọc ảnh từ clipboard.
+            if self.search.is_none() {
+                if let Some(p) = self.focused_pane() {
+                    p.write(&b"\x16"[..]);
+                }
+            }
+            return;
+        };
         if self.search.is_some() {
             self.type_search(text.lines().next().unwrap_or_default());
             return;
