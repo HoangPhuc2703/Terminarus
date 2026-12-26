@@ -21,7 +21,7 @@ use std::time::Duration;
 
 use winit::event_loop::EventLoop;
 
-const HELP: &str = "terminarus [--config FILE] [--send LENH]... [--screenshot ANH.bmp [--after MS]]";
+const HELP: &str = "terminarus [--config FILE] [--send LINE]... [--screenshot FILE.bmp [--after MS]]";
 
 fn options() -> Result<app::Options, String> {
     let mut o = app::Options {
@@ -32,7 +32,7 @@ fn options() -> Result<app::Options, String> {
     };
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
-        let mut value = || args.next().ok_or(format!("thieu gia tri cho {arg}"));
+        let mut value = || args.next().ok_or(format!("missing value for {arg}"));
         match arg.as_str() {
             "--config" => o.config_path = PathBuf::from(value()?),
             "--send" => o.send.push(value()?),
