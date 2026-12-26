@@ -1,0 +1,66 @@
+# Cấu hình Terminarus. Lưu file là áp dụng ngay (trừ [shell] và [scrollback],
+# chỉ áp dụng cho tab mở sau đó).
+
+# terminarus | catppuccin-mocha | tokyo-night | gruvbox | light
+theme = "terminarus"
+
+# Ảnh nền. Cách nhanh: giữ Shift rồi kéo ảnh vào cửa sổ. Ctrl+Shift+B để bỏ.
+[background]
+# image = 'D:\Anh\nui.jpg'   # JPG hoặc PNG
+fit = "cover"      # cover | contain | tile
+dim = 0.55         # 0 - 1, phủ tối cho dễ đọc chữ
+blur = 0           # 0 - 50, làm nhoè ảnh
+
+[font]
+family = ""        # để trống = tự chọn (Cascadia Mono, Menlo, DejaVu Sans Mono...)
+size = 12.0
+line_height = 1.1
+
+[window]
+columns = 110
+rows = 30
+padding = 12.0
+opacity = 0.78     # 0.2 - 1.0; 1.0 = đặc
+blur = true        # nền kính mờ
+titlebar = "glass" # glass | native
+gpu = "low-power"  # Windows: low-power (card tích hợp) | auto
+splash = true      # màn chào khi mở
+language = "en"    # ngôn ngữ màn chào: en | vi
+# Đổi blur, titlebar, hoặc từ 1.0 sang trong suốt thì mở lại terminal.
+
+[cursor]
+shape = "block"    # block | beam | underline
+blink = false
+smooth = true      # con trỏ trượt mượt
+
+[scrollback]
+lines = 5000       # càng lớn càng tốn RAM
+
+[shell]
+program = ""       # ví dụ "pwsh", "wsl", "/bin/zsh"
+args = []
+working_directory = ""
+
+[tab_bar]
+always_show = true
+
+[selection]
+copy_on_select = false
+
+# Ghi đè từng màu của theme.
+[colors]
+# background = "#000000"
+# foreground = "#ffffff"
+# cursor = "#f2b866"
+# selection = "#2c3a55"
+# accent = "#f2b866"
+# ansi = ["#000000", "#ff5555"]
+
+# Phím tắt: "tổ hợp" = "hành động". Gán "none" để tắt một phím mặc định.
+# Hành động: new_tab, close_pane, next_tab, prev_tab, tab_1..tab_9,
+# split_right, split_down, focus_next, copy, paste, copy_or_interrupt,
+# font_bigger, font_smaller, font_reset, scroll_page_up, scroll_page_down,
+# scroll_top, scroll_bottom, fullscreen, open_config, clear_background
+[keys]
+# "ctrl+shift+t" = "new_tab"
+# "ctrl+alt+enter" = "split_right"
