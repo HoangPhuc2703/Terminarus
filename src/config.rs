@@ -210,14 +210,14 @@ fn parse_hex(s: &str) -> Result<Rgb, String> {
     let h = s.strip_prefix('#').unwrap_or(s);
     match u32::from_str_radix(h, 16) {
         Ok(v) if h.len() == 6 => Ok(rgb(v)),
-        _ => Err(format!("mau khong hop le: \"{s}\" (dung dang #rrggbb)")),
+        _ => Err(format!("invalid colour \"{s}\" (expected #rrggbb)")),
     }
 }
 
 impl Config {
     pub fn theme(&self) -> Result<Theme, String> {
         let mut t = preset(&self.theme).ok_or_else(|| {
-            format!("khong co theme \"{}\" (terminarus, catppuccin-mocha, tokyo-night, gruvbox, light)", self.theme)
+            format!("unknown theme \"{}\" (terminarus, catppuccin-mocha, tokyo-night, gruvbox, light)", self.theme)
         })?;
         let c = &self.colors;
         for (src, dst) in [
@@ -233,7 +233,7 @@ impl Config {
         }
         if let Some(list) = &c.ansi {
             if list.len() > 16 {
-                return Err("colors.ansi toi da 16 mau".into());
+                return Err("colors.ansi takes at most 16 colours".into());
             }
             for (i, s) in list.iter().enumerate() {
                 t.ansi[i] = parse_hex(s)?;
@@ -252,14 +252,14 @@ impl Config {
         })?;
         cfg.theme()?;
         if !["en", "vi"].contains(&cfg.window.language.as_str()) {
-            return Err("window.language phai la \"en\" hoac \"vi\"".into());
+            return Err("window.language must be \"en\" or \"vi\"".into());
         }
         let b = &cfg.background;
         if !["cover", "contain", "tile"].contains(&b.fit.as_str()) {
-            return Err(format!("background.fit phai la cover, contain hoac tile, khong phai \"{}\"", b.fit));
+            return Err(format!("background.fit must be cover, contain or tile, not \"{}\"", b.fit));
         }
         if !(0.0..=1.0).contains(&b.dim) || !(0.0..=50.0).contains(&b.blur) {
-            return Err("background.dim trong 0..1, background.blur trong 0..50".into());
+            return Err("background.dim must be in 0..1 and background.blur in 0..50".into());
         }
         crate::keys::Keymap::new(&cfg.keys)?;
         Ok(cfg)
