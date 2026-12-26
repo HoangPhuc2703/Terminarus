@@ -20,7 +20,7 @@ use winit::application::ApplicationHandler;
 use winit::dpi::PhysicalSize;
 use winit::event::{ElementState, Ime, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoopProxy};
-use winit::keyboard::ModifiersState;
+use winit::keyboard::{Key, ModifiersState, NamedKey};
 use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
 use winit::window::WindowAttributes;
 use winit::window::{CursorIcon, Fullscreen, ResizeDirection, Window, WindowId};
@@ -30,9 +30,10 @@ use crate::chrome::{short_title, Bar, Hit};
 use crate::config::{BackgroundConfig, Config, Theme, SAMPLE};
 use crate::font::Fonts;
 use crate::keys::{self, Action, Keymap};
-use crate::layout::{Node, Rect};
+use crate::layout::{Divider, Node, Rect};
 use crate::pane::{term_config, Pane, Size, UserEvent};
 use crate::render::Renderer;
+use crate::search::Search;
 use crate::splash::Splash;
 use crate::view::{draw_pane, draw_text, indexed, mix};
 
@@ -50,6 +51,15 @@ pub struct Options {
 struct Tab {
     root: Node,
     focus: u64,
+    /// Ô đang chọn tạm chiếm cả tab.
+    zoomed: bool,
+}
+
+/// Đường chia đang được kéo bằng chuột.
+struct Drag {
+    path: Vec<bool>,
+    side_by_side: bool,
+    area: Rect,
 }
 
 struct Gfx {
@@ -84,6 +94,9 @@ pub struct App {
     bar_click: Instant,
     pressed: Option<MouseButton>,
     selecting: bool,
+    search: Option<Search>,
+    drag: Option<Drag>,
+    divider_click: Instant,
     last_click: (Instant, u8),
     reported_cell: (usize, usize),
     scroll_rest: f32,
@@ -129,6 +142,9 @@ impl App {
             bar_click: Instant::now(),
             pressed: None,
             selecting: false,
+            search: None,
+            drag: None,
+            divider_click: Instant::now() - BLINK,
             last_click: (Instant::now(), 0),
             reported_cell: (usize::MAX, usize::MAX),
             scroll_rest: 0.0,
@@ -322,7 +338,11 @@ impl App {
     fn pane_rects(&self) -> Vec<(u64, Rect)> {
         let mut out = Vec::new();
         if let Some(tab) = self.tabs.get(self.active) {
-            tab.root.layout(self.content_rect(), &mut out);
+            if tab.zoomed {
+                out.push((tab.focus, self.content_rect()));
+            } else {
+                tab.root.layout(self.content_rect(), &mut out);
+            }
         }
         out
     }
@@ -345,7 +365,12 @@ impl App {
         let content = self.content_rect();
         for tab in &self.tabs {
             let mut rects = Vec::new();
-            tab.root.layout(content, &mut rects);
+            if tab.zoomed {
+                // Các ô bị che giữ nguyên kích thước.
+                rects.push((tab.focus, content));
+            } else {
+                tab.root.layout(content, &mut rects);
+            }
             for (id, rect) in rects {
                 let size = self.grid_size(rect);
                 if let Some(p) = self.panes.get_mut(&id) {
@@ -376,7 +401,7 @@ impl App {
 
     fn new_tab(&mut self) {
         if let Some(id) = self.spawn_pane() {
-            self.tabs.push(Tab { root: Node::Leaf(id), focus: id });
+            self.tabs.push(Tab { root: Node::Leaf(id), focus: id, zoomed: false });
             self.active = self.tabs.len() - 1;
             self.relayout();
         }
@@ -390,6 +415,7 @@ impl App {
             let tab = &mut self.tabs[self.active];
             tab.root.split(tab.focus, id, side_by_side);
             tab.focus = id;
+            tab.zoomed = false;
             self.relayout();
         }
     }
@@ -403,7 +429,7 @@ impl App {
             match tab.root.remove(id) {
                 Some(root) => {
                     let focus = if tab.focus == id { root.leaves()[0] } else { tab.focus };
-                    self.tabs.insert(i, Tab { root, focus });
+                    self.tabs.insert(i, Tab { root, focus, zoomed: false });
                 }
                 None if self.active > i || self.active >= self.tabs.len() => {
                     self.active = self.active.saturating_sub(1);
@@ -411,6 +437,8 @@ impl App {
                 None => {}
             }
         }
+        // Cây đã đổi, đường chia đang kéo không còn đúng nữa.
+        self.drag = None;
         if self.tabs.is_empty() {
             el.exit();
         } else {
@@ -458,6 +486,10 @@ impl App {
 
     fn paste(&mut self) {
         let Some(text) = self.clipboard().and_then(|c| c.get_text().ok()) else { return };
+        if self.search.is_some() {
+            self.type_search(text.lines().next().unwrap_or_default());
+            return;
+        }
         let bracketed = self.mode().contains(TermMode::BRACKETED_PASTE);
         if let Some(p) = self.focused_pane() {
             p.term.lock().scroll_display(Scroll::Bottom);
@@ -505,7 +537,22 @@ impl App {
                     let leaves = tab.root.leaves();
                     let i = leaves.iter().position(|&l| l == tab.focus).unwrap_or(0);
                     tab.focus = leaves[(i + 1) % leaves.len()];
+                    if tab.zoomed {
+                        self.relayout();
+                    }
                 }
+            }
+            Action::ZoomPane => {
+                if let Some(tab) = self.tabs.get_mut(self.active) {
+                    tab.zoomed = !tab.zoomed && matches!(tab.root, Node::Split { .. });
+                    self.relayout();
+                }
+            }
+            Action::Search => {
+                self.search = match (&self.search, self.focused_id()) {
+                    (None, Some(pane)) => Some(Search::new(pane)),
+                    _ => None,
+                };
             }
             Action::Copy | Action::CopyOrInterrupt => {
                 if self.copy() {
@@ -539,6 +586,101 @@ impl App {
             Action::ClearBackground => self.choose_background(None),
         }
         self.dirty = true;
+    }
+
+    /// Ô tìm kiếm chỉ thuộc về một ô; chuyển sang ô khác thì đóng.
+    fn drop_stale_search(&mut self) {
+        if self.search.as_ref().is_some_and(|s| Some(s.pane) != self.focused_id()) {
+            self.search = None;
+            self.dirty = true;
+        }
+    }
+
+    /// Sửa từ khoá hoặc nhảy kết quả, rồi cuộn tới kết quả đang chọn.
+    fn update_search(&mut self, change: impl FnOnce(&mut Search) -> bool) {
+        let Some(search) = &mut self.search else { return };
+        let Some(pane) = self.panes.get(&search.pane) else { return };
+        let mut term = pane.term.lock();
+        if change(search) {
+            search.scan(&term, false);
+        } else if search.stale {
+            search.scan(&term, true);
+        }
+        search.reveal(&mut term);
+        self.dirty = true;
+    }
+
+    fn type_search(&mut self, text: &str) {
+        self.update_search(|s| {
+            let before = s.query.len();
+            s.query.extend(text.chars().filter(|c| !c.is_control()));
+            s.query.len() != before
+        });
+    }
+
+    /// Phím gõ khi ô tìm kiếm đang mở. Trả về false nếu để phím tắt xử lý.
+    fn search_key(&mut self, key: &Key, base: &Key, text: Option<&str>) -> bool {
+        if self.search.is_none() {
+            return false;
+        }
+        match key {
+            Key::Named(NamedKey::Escape) => self.search = None,
+            Key::Named(NamedKey::Enter) => {
+                let older = !self.mods.shift_key();
+                self.update_search(|s| {
+                    s.step(older);
+                    false
+                });
+            }
+            Key::Named(NamedKey::Backspace) => {
+                let all = self.mods.control_key();
+                self.update_search(|s| {
+                    if all {
+                        s.query.clear();
+                    } else {
+                        s.query.pop();
+                    }
+                    true
+                });
+            }
+            _ => {
+                if self.keymap.lookup(base, self.mods).is_some() {
+                    return false;
+                }
+                let command = (self.mods.control_key() && !self.mods.alt_key()) || self.mods.super_key();
+                if let (Some(text), false) = (text, command) {
+                    self.type_search(text);
+                }
+            }
+        }
+        self.dirty = true;
+        true
+    }
+
+    /// Đường chia nằm dưới con trỏ chuột.
+    fn divider_at(&self, x: f32, y: f32) -> Option<Divider> {
+        let tab = self.tabs.get(self.active).filter(|t| !t.zoomed)?;
+        let slack = 4.0 * self.scale();
+        tab.root.dividers(self.content_rect()).into_iter().find(|d| {
+            let l = d.line;
+            x >= l.x - slack && x < l.x + l.w + slack && y >= l.y - slack && y < l.y + l.h + slack
+        })
+    }
+
+    fn drag_divider(&mut self) {
+        let Some(drag) = &self.drag else { return };
+        let (at, start, extent, cell) = match &self.fonts {
+            Some(f) if drag.side_by_side => (self.mouse.0, drag.area.x, drag.area.w, f.cell_width),
+            Some(f) => (self.mouse.1, drag.area.y, drag.area.h, f.cell_height),
+            None => return,
+        };
+        // Mỗi bên chừa đủ chỗ cho vài ô chữ.
+        let smallest = ((self.padding() * 2.0 + cell * 4.0) / extent.max(1.0)).min(0.5);
+        let ratio = ((at - start) / extent.max(1.0)).clamp(smallest, 1.0 - smallest);
+        if let Some(tab) = self.tabs.get_mut(self.active) {
+            tab.root.set_ratio(&drag.path, ratio);
+            self.relayout();
+        }
     }
 
     fn open_config(&mut self) {
@@ -660,7 +802,10 @@ impl App {
         let titles: Vec<String> = self
             .tabs
             .iter()
-            .map(|t| short_title(self.panes.get(&t.focus).map_or("", |p| p.title.as_str())))
+            .map(|t| {
+                let title = short_title(self.panes.get(&t.focus).map_or("", |p| p.title.as_str()));
+                if t.zoomed { format!("[zoom] {title}") } else { title }
+            })
             .collect();
         let target = chrome.tab_x(self.active);
         let pill_x = match self.pill_x {
@@ -671,6 +816,13 @@ impl App {
         let padding = self.padding();
         let smooth = if self.config.cursor.smooth { 0.35 } else { 1.0 };
         let content = self.content_rect();
+        self.drop_stale_search();
+        // Có chữ mới thì dò lại, nhưng không tự cuộn đi chỗ người dùng đang xem.
+        if let Some(search) = self.search.as_mut().filter(|s| s.stale) {
+            if let Some(pane) = self.panes.get(&search.pane) {
+                search.scan(&pane.term.lock(), true);
+            }
+        }
         if self.splash.as_ref().is_some_and(Splash::done) {
             self.splash = None;
         }
@@ -684,8 +836,9 @@ impl App {
             if let Some(pane) = self.panes.get_mut(&id) {
                 pane.acknowledge();
                 let focused = self.focused && focus == Some(id);
+                let marks = self.search.as_ref().filter(|s| s.pane == id);
                 self.animating |=
-                    draw_pane(renderer, fonts, theme, pane, rect, padding, focused, self.blink_on, smooth);
+                    draw_pane(renderer, fonts, theme, pane, rect, padding, focused, self.blink_on, smooth, marks);
             }
         }
 
@@ -702,6 +855,39 @@ impl App {
                 if focus == Some(id) {
                     renderer.rect(r.x, r.y, r.w, 2.0, theme.accent, 1.0);
                 }
+            }
+        }
+
+        // Ô tìm kiếm nổi ở góc trên phải của ô đang tìm.
+        if let Some(s) = &self.search {
+            if let Some(&(_, r)) = rects.iter().find(|(id, _)| *id == s.pane) {
+                let (cw, ch) = (fonts.cell_width, fonts.cell_height);
+                let margin = (ch * 0.4).round();
+                let h = (ch * 1.6).round();
+                let w = (cw * 36.0).min(r.w - margin * 2.0);
+                let (x, y) = (r.x + r.w - w - margin, r.y + margin);
+                let ty = y + ((h - ch) / 2.0).round();
+                renderer.round(x, y, w, h, h / 2.0, 0.0, mix(theme.bg, theme.fg, 0.12), 0.97);
+                renderer.round(x, y, w, h, h / 2.0, 1.0, theme.fg, 0.35);
+
+                let counter = s.counter();
+                let counter_w = counter.len() as f32 * cw;
+                let counter_x = x + w - h / 2.0 - counter_w;
+                draw_text(renderer, fonts, &counter, counter_x, ty, counter.len(), theme.muted, false);
+
+                let left = x + h / 2.0;
+                let room = (((counter_x - left) / cw) as usize).saturating_sub(2);
+                let length = s.query.chars().count();
+                // Từ khoá dài thì hiện phần cuối, chỗ đang gõ.
+                let tail: String = s.query.chars().skip(length.saturating_sub(room)).collect();
+                if length == 0 {
+                    let hint = if self.config.window.language == "vi" { "Tìm…" } else { "Search…" };
+                    draw_text(renderer, fonts, hint, left + cw * 0.5, ty, room, theme.muted, false);
+                } else {
+                    draw_text(renderer, fonts, &tail, left, ty, room, theme.fg, false);
+                }
+                let caret = left + tail.chars().count() as f32 * cw;
+                renderer.rect(caret, ty, (cw * 0.15).max(1.0), ch, theme.cursor, 1.0);
             }
         }
 
@@ -788,10 +974,24 @@ impl App {
             self.bar_down(el, button);
             return;
         }
+        if button == MouseButton::Left {
+            if let Some(d) = self.divider_at(x, y) {
+                // Nhấp đúp vào đường chia: trả về chia đôi.
+                if self.divider_click.elapsed() < Duration::from_millis(400) {
+                    self.tabs[self.active].root.set_ratio(&d.path, 0.5);
+                    self.relayout();
+                } else {
+                    self.drag = Some(Drag { path: d.path, side_by_side: d.side_by_side, area: d.area });
+                }
+                self.divider_click = Instant::now();
+                return;
+            }
+        }
         if let Some((id, _)) = self.pane_rects().into_iter().find(|(_, r)| r.contains(x, y)) {
             self.tabs[self.active].focus = id;
             self.dirty = true;
         }
+        self.drop_stale_search();
         self.pressed = Some(button);
         if self.mouse_grabbed() {
             let code = match button {
@@ -884,9 +1084,16 @@ impl App {
         let (x, y) = self.mouse;
         let edge = self.edge(x, y);
         let hover = (edge.is_none() && y < self.bar_height()).then(|| self.bar().hit(x, y));
+        let divider = self.drag.as_ref().map(|d| d.side_by_side).or_else(|| {
+            (edge.is_none() && hover.is_none() && self.pressed.is_none())
+                .then(|| self.divider_at(x, y).map(|d| d.side_by_side))
+                .flatten()
+        });
         if let Some(g) = &self.gfx {
             g.window.set_cursor(match edge {
                 Some(d) => CursorIcon::from(d),
+                None if divider == Some(true) => CursorIcon::ColResize,
+                None if divider == Some(false) => CursorIcon::RowResize,
                 None if hover.is_some() => CursorIcon::Default,
                 None => CursorIcon::Text,
             });
@@ -898,6 +1105,9 @@ impl App {
     }
 
     fn mouse_up(&mut self, button: MouseButton) {
+        if button == MouseButton::Left && self.drag.take().is_some() {
+            return;
+        }
         if self.selecting && button == MouseButton::Left {
             self.selecting = false;
             if self.config.selection.copy_on_select {
@@ -967,7 +1177,12 @@ impl App {
     fn term_event(&mut self, el: &ActiveEventLoop, id: u64, event: Event) {
         let Some(pane) = self.panes.get_mut(&id) else { return };
         match event {
-            Event::Wakeup | Event::MouseCursorDirty | Event::CursorBlinkingChange => self.dirty = true,
+            Event::Wakeup | Event::MouseCursorDirty | Event::CursorBlinkingChange => {
+                if let Some(s) = self.search.as_mut().filter(|s| s.pane == id) {
+                    s.stale = true;
+                }
+                self.dirty = true;
+            }
             Event::Title(t) => {
                 pane.title = t;
                 self.dirty = true;
@@ -1100,6 +1315,9 @@ impl ApplicationHandler<UserEvent> for App {
                 self.blink_at = Instant::now() + BLINK;
                 self.dismiss_splash();
                 let base = event.key_without_modifiers();
+                if self.search_key(&event.logical_key, &base, event.text.as_deref()) {
+                    return;
+                }
                 if let Some(action) = self.keymap.lookup(&base, self.mods) {
                     self.run(el, action);
                 } else if let Some(bytes) =
@@ -1116,14 +1334,18 @@ impl ApplicationHandler<UserEvent> for App {
                 }
             }
             WindowEvent::Ime(Ime::Commit(text)) => {
-                if let Some(p) = self.focused_pane() {
+                if self.search.is_some() {
+                    self.type_search(&text);
+                } else if let Some(p) = self.focused_pane() {
                     p.write(text.into_bytes());
                 }
             }
             WindowEvent::CursorMoved { position, .. } => {
                 self.mouse = (position.x as f32, position.y as f32);
                 self.hover();
-                if self.pressed.is_some() || self.hover.is_none() {
+                if self.drag.is_some() {
+                    self.drag_divider();
+                } else if self.pressed.is_some() || self.hover.is_none() {
                     self.mouse_move();
                 }
             }
@@ -1170,12 +1392,13 @@ impl ApplicationHandler<UserEvent> for App {
                     match line.strip_prefix("action:") {
                         Some(name) => {
                             let map = HashMap::from([("f24".to_string(), name.to_string())]);
-                            let key = winit::keyboard::Key::Named(winit::keyboard::NamedKey::F24);
+                            let key = Key::Named(NamedKey::F24);
                             if let Ok(Some(a)) = Keymap::new(&map).map(|m| m.lookup(&key, ModifiersState::empty())) {
                                 self.run(el, a);
                                 std::thread::sleep(Duration::from_millis(1500));
                             }
                         }
+                        None if line.starts_with("find:") => self.type_search(&line[5..]),
                         None => {
                             if let Some(p) = self.focused_pane() {
                                 p.write(format!("{line}\r").into_bytes());

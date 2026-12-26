@@ -11,6 +11,7 @@ mod keys;
 mod layout;
 mod pane;
 mod render;
+mod search;
 mod splash;
 mod view;
 
