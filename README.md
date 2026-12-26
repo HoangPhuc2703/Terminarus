@@ -56,6 +56,7 @@ Debian/Ubuntu: `libxkbcommon-dev libwayland-dev libx11-dev libgl1-mesa-dev`.
 | Ctrl+Shift+N | next pane |
 | Ctrl+Shift+Z | zoom the current pane / restore |
 | Ctrl+Shift+F | search the scrollback: Enter older, Shift+Enter newer, Esc close |
+| Ctrl+click (Cmd+click on macOS) | open the link under the pointer (`http`, `https`, `mailto`) |
 | Drag a divider | resize panes; double-click it to split evenly |
 | Ctrl+Shift+C / Ctrl+Shift+V | copy / paste |
 | Ctrl+= / Ctrl+- / Ctrl+0 | font bigger / smaller / reset |
