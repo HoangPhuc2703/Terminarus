@@ -15,7 +15,7 @@ pub struct Picture {
 }
 
 pub fn load(config: &BackgroundConfig) -> Result<Picture, String> {
-    let mut img = image::open(&config.image).map_err(|e| format!("khong mo duoc anh nen {}: {e}", config.image))?;
+    let mut img = image::open(&config.image).map_err(|e| format!("could not open background image {}: {e}", config.image))?;
     if img.width().max(img.height()) > MAX_SIDE {
         img = img.resize(MAX_SIDE, MAX_SIDE, FilterType::Triangle);
     }
@@ -61,9 +61,9 @@ pub fn is_picture(path: &Path) -> bool {
 
 /// Đặt hoặc bỏ `[background] image`, giữ nguyên chú thích và các mục khác.
 pub fn with_image(text: &str, image: Option<&str>) -> Result<String, String> {
-    let mut doc: toml_edit::DocumentMut = text.parse().map_err(|e| format!("file cau hinh dang loi: {e}"))?;
+    let mut doc: toml_edit::DocumentMut = text.parse().map_err(|e| format!("the config file has an error: {e}"))?;
     let table = doc.entry("background").or_insert(toml_edit::table());
-    let table = table.as_table_like_mut().ok_or("[background] khong phai la bang")?;
+    let table = table.as_table_like_mut().ok_or("[background] is not a table")?;
     match image {
         Some(path) => {
             table.insert("image", toml_edit::value(path));
@@ -88,7 +88,7 @@ pub fn save_image(config_path: &Path, image: Option<&str>) -> Result<(), String>
         }
         std::fs::write(config_path, next)
     };
-    write().map_err(|e| format!("khong ghi duoc file cau hinh: {e}"))
+    write().map_err(|e| format!("could not write the config file: {e}"))
 }
 
 #[cfg(test)]
