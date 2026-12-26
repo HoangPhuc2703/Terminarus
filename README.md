@@ -18,7 +18,8 @@ but the window has not been tried on real machines yet; reports are welcome.
 - Tabs and split panes: drag to resize, zoom one temporarily
 - Search through the scrollback
 - Glass title bar with acrylic blur (Windows 11) or background blur (macOS, KDE)
-- Your own background image: hold Shift and drop a JPG or PNG on the window
+- Your own background image: press Ctrl+Shift+I, or hold Shift and drop a JPG or PNG on the window
+- Programming ligatures (`->`, `=>`, `!=`) with fonts that have them; `ligatures = false` turns them off
 - Five themes, per-colour overrides, user-defined key bindings
 - Nerd Font icons, colour emoji, CJK and Vietnamese text
 - Animated welcome screen (`splash = false` to turn it off)
@@ -61,6 +62,7 @@ Debian/Ubuntu: `libxkbcommon-dev libwayland-dev libx11-dev libgl1-mesa-dev`.
 | Ctrl+Shift+C / Ctrl+Shift+V | copy / paste |
 | Ctrl+= / Ctrl+- / Ctrl+0 | font bigger / smaller / reset |
 | Shift+PageUp / PageDown | scroll history |
+| Ctrl+Shift+I | choose a background image |
 | Ctrl+Shift+B | remove background image |
 | Ctrl+, | open the config file |
 | F11 | full screen |
@@ -109,7 +111,7 @@ chosen one yourself. Set `gpu = "auto"` under `[window]` to disable this.
 
 ## Not there yet
 
-Ligatures, inline images, Kitty keyboard protocol, remote control,
+Inline images, Kitty keyboard protocol, remote control,
 clickable links, resizing splits.
 
 ## Credits
