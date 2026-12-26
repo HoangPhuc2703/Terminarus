@@ -1,0 +1,109 @@
+# Terminarus
+
+A small GPU-rendered terminal emulator written in Rust, with a glass title bar,
+tabs, split panes and a TOML config that reloads as you save.
+
+![Welcome animation](docs/welcome.gif)
+
+![Tabs and split panes](docs/panes.png)
+
+## Status
+
+Early (v0.1.0). Developed and tried on **Windows 11**. Linux and macOS build and pass the tests in CI,
+but the window has not been tried on real machines yet; reports are welcome.
+
+## Features
+
+- OpenGL rendering; redraws only when something changes
+- Tabs and split panes
+- Glass title bar with acrylic blur (Windows 11) or background blur (macOS, KDE)
+- Your own background image: hold Shift and drop a JPG or PNG on the window
+- Five themes, per-colour overrides, user-defined key bindings
+- Nerd Font icons, colour emoji, CJK and Vietnamese text
+- Animated welcome screen (`splash = false` to turn it off)
+
+No background image ships with Terminarus; the default is none.
+
+## Build
+
+You need a recent stable [Rust](https://rustup.rs) (1.85 or newer is a safe choice).
+
+```sh
+git clone https://github.com/HoangPhuc2703/Terminarus.git
+cd Terminarus
+cargo build --release    # target/release/terminarus
+cargo test
+```
+
+Linux also needs the development packages for xkbcommon, Wayland, X11 and OpenGL, e.g. on
+Debian/Ubuntu: `libxkbcommon-dev libwayland-dev libx11-dev libgl1-mesa-dev`.
+
+## Keys
+
+| Keys | Action |
+|---|---|
+| Ctrl+Shift+T / Ctrl+Shift+W | new tab / close pane |
+| Ctrl+Tab, Ctrl+Shift+Tab, Alt+1..9 | switch tabs |
+| Ctrl+Shift+E / Ctrl+Shift+O | split right / split down |
+| Ctrl+Shift+N | next pane |
+| Ctrl+Shift+C / Ctrl+Shift+V | copy / paste |
+| Ctrl+= / Ctrl+- / Ctrl+0 | font bigger / smaller / reset |
+| Shift+PageUp / PageDown | scroll history |
+| Ctrl+Shift+B | remove background image |
+| Ctrl+, | open the config file |
+| F11 | full screen |
+
+On Windows, Ctrl+V also pastes and Ctrl+C copies when text is selected.
+On macOS, Cmd+T/W/C/V/D work too.
+
+## Configuration
+
+Press Ctrl+, to create and open `terminarus.toml`:
+
+| OS | Location |
+|---|---|
+| Windows | `%APPDATA%\terminarus\` |
+| Linux | `~/.config/terminarus/` |
+| macOS | `~/Library/Application Support/terminarus/` |
+
+All options are listed in [`terminarus.example.toml`](terminarus.example.toml).
+Its comments and the configuration error messages are currently in Vietnamese.
+
+```toml
+theme = "tokyo-night"   # terminarus, catppuccin-mocha, tokyo-night, gruvbox, light
+
+[font]
+size = 12.0
+
+[window]
+opacity = 0.78
+language = "en"         # welcome screen: en | vi
+
+[background]
+image = '/path/to/your/picture.jpg'
+dim = 0.55
+
+[keys]
+"ctrl+alt+enter" = "split_right"
+```
+
+### A note for laptops with two GPUs (Windows)
+
+Window transparency does not work on some NVIDIA setups, so by default Terminarus adds a
+"power saving" entry for its own executable under Settings → System → Display → Graphics
+(registry key `HKCU\Software\Microsoft\DirectX\UserGpuPreferences`), and only if you have not
+chosen one yourself. Set `gpu = "auto"` under `[window]` to disable this.
+
+## Not there yet
+
+Ligatures, inline images, Kitty keyboard protocol, remote control, search in scrollback,
+clickable links, resizing splits.
+
+## Credits
+
+Terminal emulation and PTY handling come from
+[`alacritty_terminal`](https://crates.io/crates/alacritty_terminal); windowing from `winit` and `glutin`.
+
+## License
+
+[Apache-2.0](LICENSE)
