@@ -15,7 +15,8 @@ but the window has not been tried on real machines yet; reports are welcome.
 ## Features
 
 - OpenGL rendering; redraws only when something changes
-- Tabs and split panes
+- Tabs and split panes: drag to resize, zoom one temporarily
+- Search through the scrollback
 - Glass title bar with acrylic blur (Windows 11) or background blur (macOS, KDE)
 - Your own background image: hold Shift and drop a JPG or PNG on the window
 - Five themes, per-colour overrides, user-defined key bindings
@@ -23,6 +24,13 @@ but the window has not been tried on real machines yet; reports are welcome.
 - Animated welcome screen (`splash = false` to turn it off)
 
 No background image ships with Terminarus; the default is none.
+
+## Download (Windows)
+
+Get `terminarus-vX.Y.Z-windows-x64.zip` from the
+[Releases page](https://github.com/HoangPhuc2703/Terminarus/releases), unzip it anywhere and run
+`terminarus.exe`. The binary is not code-signed, so SmartScreen may warn on first launch
+("More info" → "Run anyway"). Linux and macOS users build from source.
 
 ## Build
 
@@ -46,6 +54,9 @@ Debian/Ubuntu: `libxkbcommon-dev libwayland-dev libx11-dev libgl1-mesa-dev`.
 | Ctrl+Tab, Ctrl+Shift+Tab, Alt+1..9 | switch tabs |
 | Ctrl+Shift+E / Ctrl+Shift+O | split right / split down |
 | Ctrl+Shift+N | next pane |
+| Ctrl+Shift+Z | zoom the current pane / restore |
+| Ctrl+Shift+F | search the scrollback: Enter older, Shift+Enter newer, Esc close |
+| Drag a divider | resize panes; double-click it to split evenly |
 | Ctrl+Shift+C / Ctrl+Shift+V | copy / paste |
 | Ctrl+= / Ctrl+- / Ctrl+0 | font bigger / smaller / reset |
 | Shift+PageUp / PageDown | scroll history |
@@ -96,7 +107,7 @@ chosen one yourself. Set `gpu = "auto"` under `[window]` to disable this.
 
 ## Not there yet
 
-Ligatures, inline images, Kitty keyboard protocol, remote control, search in scrollback,
+Ligatures, inline images, Kitty keyboard protocol, remote control,
 clickable links, resizing splits.
 
 ## Credits
