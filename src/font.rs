@@ -105,7 +105,7 @@ impl Fonts {
         let mut names: Vec<&str> = Vec::new();
         if !family.is_empty() {
             if load(&db, family, false, false).is_none() {
-                return Err(format!("khong tim thay font \"{family}\""));
+                return Err(format!("font \"{family}\" not found"));
             }
             names.push(family);
         }
@@ -118,7 +118,7 @@ impl Fonts {
                 Some(f) => load(&db, f, bold, italic),
                 None => db.faces().find(|f| f.monospaced).map(|f| f.id).and_then(|id| load_id(&db, id)),
             };
-            faces.push(face.ok_or("khong tim thay font monospace nao")?);
+            faces.push(face.ok_or("no monospace font found")?);
         }
 
         let fallback_names: Vec<String> =
