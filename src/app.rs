@@ -118,10 +118,10 @@ impl App {
     pub fn new(options: Options, proxy: EventLoopProxy<UserEvent>) -> Self {
         let (config, error) = match Config::load(&options.config_path) {
             Ok(c) => (c, None),
-            Err(e) => (Config::default(), Some(format!("Loi cau hinh, dang dung mac dinh: {e}"))),
+            Err(e) => (Config::default(), Some(format!("Config error, using defaults: {e}"))),
         };
-        let theme = config.theme().expect("cau hinh da duoc kiem tra");
-        let keymap = Keymap::new(&config.keys).expect("cau hinh da duoc kiem tra");
+        let theme = config.theme().expect("config was validated");
+        let keymap = Keymap::new(&config.keys).expect("config was validated");
         Self {
             options,
             proxy,
@@ -179,7 +179,7 @@ impl App {
         match Fonts::new(&self.config.font.family, px, self.config.font.line_height) {
             Ok(f) => Ok(f),
             Err(e) => {
-                self.error = Some(format!("{e}; dang dung font mac dinh"));
+                self.error = Some(format!("{e}; using the default font"));
                 Fonts::new("", px, self.config.font.line_height)
             }
         }
@@ -228,10 +228,10 @@ impl App {
                             && !a.supports_transparency().unwrap_or(false);
                         if better_alpha || b.num_samples() < a.num_samples() { b } else { a }
                     })
-                    .expect("khong co cau hinh OpenGL nao")
+                    .expect("no OpenGL configuration available")
             })
             .map_err(|e| e.to_string())?;
-        let window = window.ok_or("khong tao duoc cua so")?;
+        let window = window.ok_or("could not create the window")?;
         let raw = window.window_handle().map_err(|e| e.to_string())?.as_raw();
         let attrs = ContextAttributesBuilder::new()
             .with_context_api(ContextApi::OpenGl(Some(Version::new(3, 3))))
@@ -261,7 +261,7 @@ impl App {
         self.apply_background();
         self.new_tab();
         if self.tabs.is_empty() {
-            return Err(self.error.clone().unwrap_or_else(|| "khong mo duoc shell".into()));
+            return Err(self.error.clone().unwrap_or_else(|| "could not start the shell".into()));
         }
         // Chạy kiểm thử bằng --send thì bỏ qua màn chào.
         if self.config.window.splash && self.options.send.is_empty() {
@@ -352,7 +352,7 @@ impl App {
     }
 
     fn grid_size(&self, rect: Rect) -> Size {
-        let fonts = self.fonts.as_ref().expect("font da nap");
+        let fonts = self.fonts.as_ref().expect("font is loaded");
         let pad = self.padding() * 2.0;
         Size {
             cols: (((rect.w - pad) / fonts.cell_width) as usize).max(2),
@@ -396,7 +396,7 @@ impl App {
                 Some(id)
             }
             Err(e) => {
-                self.error = Some(format!("khong mo duoc shell: {e}"));
+                self.error = Some(format!("could not start the shell: {e}"));
                 self.dirty = true;
                 None
             }
@@ -720,7 +720,7 @@ impl App {
         if !path.exists() {
             let made = path.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|_| std::fs::write(path, SAMPLE));
             if let Err(e) = made {
-                self.error = Some(format!("khong tao duoc file cau hinh: {e}"));
+                self.error = Some(format!("could not create the config file: {e}"));
                 return;
             }
         }
@@ -732,7 +732,7 @@ impl App {
             "xdg-open"
         };
         if let Err(e) = std::process::Command::new(opener).arg(path).spawn() {
-            self.error = Some(format!("khong mo duoc {}: {e}", path.display()));
+            self.error = Some(format!("could not open {}: {e}", path.display()));
         }
     }
 
@@ -810,8 +810,8 @@ impl App {
     fn reload(&mut self) {
         match Config::load(&self.options.config_path) {
             Ok(config) => {
-                self.theme = config.theme().expect("da kiem tra");
-                self.keymap = Keymap::new(&config.keys).expect("da kiem tra");
+                self.theme = config.theme().expect("validated");
+                self.keymap = Keymap::new(&config.keys).expect("validated");
                 self.config = config;
                 self.error = None;
                 for p in self.panes.values() {
@@ -820,7 +820,7 @@ impl App {
                 self.rebuild_fonts();
                 self.apply_background();
             }
-            Err(e) => self.error = Some(format!("Loi cau hinh, giu cau hinh cu: {e}")),
+            Err(e) => self.error = Some(format!("Config error, keeping the previous config: {e}")),
         }
         self.dirty = true;
     }
