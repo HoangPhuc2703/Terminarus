@@ -294,7 +294,7 @@ mod tests {
     #[test]
     fn integration_only_touches_plain_powershell() {
         assert_eq!(integration("pwsh.exe", &["-NoLogo".into()]).len(), 4);
-        assert_eq!(integration("C:\\x\\powershell.exe", &[]).len(), 3);
+        assert_eq!(integration("/x/powershell.exe", &[]).len(), 3);
         assert_eq!(integration("pwsh", &["-File".into(), "a.ps1".into()]).len(), 2);
         assert!(integration("cmd.exe", &[]).is_empty());
     }
