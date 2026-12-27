@@ -8,6 +8,7 @@ mod chrome;
 mod config;
 mod control;
 mod dialog;
+mod explorer;
 mod font;
 mod gpu;
 mod keys;
@@ -15,9 +16,13 @@ mod layout;
 mod links;
 mod mcp;
 mod pane;
+mod picture;
+mod profiles;
+mod quake;
 mod render;
 mod screen;
 mod search;
+mod shell;
 mod splash;
 mod view;
 
@@ -26,11 +31,12 @@ use std::time::Duration;
 
 use winit::event_loop::EventLoop;
 
-const HELP: &str = "terminarus mcp | terminarus [--config FILE] [--send LINE]... [--screenshot FILE.bmp [--after MS]]";
+const HELP: &str = "terminarus mcp | --register-explorer | --unregister-explorer\nterminarus [--cwd DIR] [--config FILE] [--send LINE]... [--screenshot FILE.bmp [--after MS]]";
 
 fn options() -> Result<app::Options, String> {
     let mut o = app::Options {
         config_path: config::Config::default_path(),
+        cwd: None,
         send: Vec::new(),
         screenshot: None,
         screenshot_after: Duration::from_millis(6000),
@@ -40,6 +46,8 @@ fn options() -> Result<app::Options, String> {
         let mut value = || args.next().ok_or(format!("missing value for {arg}"));
         match arg.as_str() {
             "--config" => o.config_path = PathBuf::from(value()?),
+            // Chuẩn hoá để bỏ "\." mà menu Explorer thêm vào.
+            "--cwd" => o.cwd = std::path::absolute(value()?).ok().filter(|p| p.is_dir()),
             "--send" => o.send.push(value()?),
             "--screenshot" => o.screenshot = Some(PathBuf::from(value()?)),
             "--after" => o.screenshot_after = Duration::from_millis(value()?.parse().map_err(|_| HELP)?),
@@ -72,8 +80,21 @@ fn run() -> Result<(), String> {
     if std::env::args().nth(1).as_deref() == Some("mcp") {
         return mcp::run();
     }
+    match std::env::args().nth(1).as_deref() {
+        Some("--register-explorer") => return explorer::register(),
+        Some("--unregister-explorer") => return explorer::unregister(),
+        _ => {}
+    }
     let options = options()?;
     alacritty_terminal::tty::setup_env();
+    // Để gõ được `imgcat` trong mọi shell mở từ đây.
+    if let Some(dir) = std::env::current_exe().ok().and_then(|e| e.parent().map(PathBuf::from)) {
+        let old = std::env::var_os("PATH").unwrap_or_default();
+        if let Ok(path) = std::env::join_paths(std::iter::once(dir).chain(std::env::split_paths(&old))) {
+            // SAFETY: chưa có luồng nào khác đọc biến môi trường.
+            unsafe { std::env::set_var("PATH", path) };
+        }
+    }
     // SAFETY: chưa có luồng nào khác đọc biến môi trường.
     unsafe { std::env::set_var("TERM", "xterm-256color") };
     let event_loop = EventLoop::<pane::UserEvent>::with_user_event().build().map_err(|e| e.to_string())?;

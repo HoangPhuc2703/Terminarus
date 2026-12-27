@@ -84,6 +84,10 @@ pub struct Renderer {
     size: (u32, u32),
     /// Độ hiện của những gì sắp vẽ (1 = đậm đủ).
     pub fade: f32,
+    /// Ảnh trong terminal đã nạp lên GPU, kèm cờ "khung hình này có dùng".
+    textures: HashMap<(u64, u64), (glow::Texture, bool)>,
+    /// Đoạn đỉnh cần vẽ bằng texture riêng.
+    switches: Vec<(usize, glow::Texture)>,
     /// Ảnh nền: texture, rộng, cao.
     image: Option<(glow::Texture, u32, u32)>,
     image_fit: String,
@@ -158,6 +162,8 @@ impl Renderer {
                 atlas_full: false,
                 size: (1, 1),
                 fade: 1.0,
+                textures: HashMap::new(),
+                switches: Vec::new(),
                 image: None,
                 image_fit: String::new(),
             })
@@ -230,9 +236,54 @@ impl Renderer {
     pub fn begin(&mut self, width: u32, height: u32) {
         self.size = (width, height);
         self.vertices.clear();
+        self.switches.clear();
         if self.atlas_full {
             self.clear_glyphs();
         }
+    }
+
+    /// Vẽ phần `uv` của một ảnh vào khung cho trước. `key` để khỏi nạp lại.
+    pub fn picture(&mut self, key: (u64, u64), p: &crate::picture::Picture, rect: [f32; 4], uv: [f32; 4]) {
+        let texture = match self.textures.get_mut(&key) {
+            Some((texture, used)) => {
+                *used = true;
+                *texture
+            }
+            None => {
+                // SAFETY: context current; dữ liệu đúng width*height*4 byte.
+                let Some(texture) = (unsafe { self.upload_picture(p) }) else { return };
+                self.textures.insert(key, (texture, true));
+                texture
+            }
+        };
+        self.switches.push((self.vertices.len() / FLOATS, texture));
+        self.quad(rect[0], rect[1], rect[2], rect[3], uv, [1.0; 4], 2.0);
+    }
+
+    unsafe fn upload_picture(&self, p: &crate::picture::Picture) -> Option<glow::Texture> {
+        let gl = &self.gl;
+        let texture = gl.create_texture().ok()?;
+        gl.bind_texture(glow::TEXTURE_2D, Some(texture));
+        gl.tex_image_2d(
+            glow::TEXTURE_2D,
+            0,
+            glow::RGBA8 as i32,
+            p.width as i32,
+            p.height as i32,
+            0,
+            glow::RGBA,
+            glow::UNSIGNED_BYTE,
+            glow::PixelUnpackData::Slice(Some(&p.rgba)),
+        );
+        for (name, value) in [
+            (glow::TEXTURE_MIN_FILTER, glow::LINEAR),
+            (glow::TEXTURE_MAG_FILTER, glow::LINEAR),
+            (glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE),
+            (glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE),
+        ] {
+            gl.tex_parameter_i32(glow::TEXTURE_2D, name, value as i32);
+        }
+        Some(texture)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -484,7 +535,25 @@ impl Renderer {
                 gl.bind_texture(glow::TEXTURE_2D, Some(self.texture));
                 first = 6;
             }
-            gl.draw_arrays(glow::TRIANGLES, first, total - first);
+            // Mỗi ảnh là sáu đỉnh dùng texture riêng, xen giữa phần còn lại.
+            let mut at = first;
+            for &(start, texture) in &self.switches {
+                let start = start as i32;
+                gl.draw_arrays(glow::TRIANGLES, at, start - at);
+                gl.bind_texture(glow::TEXTURE_2D, Some(texture));
+                gl.draw_arrays(glow::TRIANGLES, start, 6);
+                gl.bind_texture(glow::TEXTURE_2D, Some(self.texture));
+                at = start + 6;
+            }
+            gl.draw_arrays(glow::TRIANGLES, at, total - at);
+            // Ảnh không còn trên màn hình thì trả bộ nhớ GPU.
+            self.textures.retain(|_, (texture, used)| {
+                let keep = std::mem::replace(used, false);
+                if !keep {
+                    gl.delete_texture(*texture);
+                }
+                keep
+            });
         }
     }
 

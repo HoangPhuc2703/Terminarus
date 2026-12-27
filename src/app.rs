@@ -1,4 +1,8 @@
 //! Cửa sổ, sự kiện và điều phối các tab.
+mod confirm;
+mod copy_mode;
+mod dropdown;
+mod menu;
 mod remote;
 
 use std::collections::{HashMap, HashSet};
@@ -37,6 +41,7 @@ use crate::keys::{self, Action, Keymap};
 use crate::layout::{Divider, Node, Rect};
 use crate::links::{self, Link};
 use crate::pane::{term_config, Pane, Size, UserEvent};
+use crate::profiles::Profile;
 use crate::render::Renderer;
 use crate::search::Search;
 use crate::splash::Splash;
@@ -48,6 +53,7 @@ const FRAME: Duration = Duration::from_millis(8);
 /// Tuỳ chọn dòng lệnh, chủ yếu để kiểm thử tự động.
 pub struct Options {
     pub config_path: PathBuf,
+    pub cwd: Option<PathBuf>,
     pub send: Vec<String>,
     pub screenshot: Option<PathBuf>,
     pub screenshot_after: Duration,
@@ -58,6 +64,8 @@ struct Tab {
     focus: u64,
     /// Ô đang chọn tạm chiếm cả tab.
     zoomed: bool,
+    /// Tên người dùng đặt.
+    name: Option<String>,
 }
 
 /// Đường chia đang được kéo bằng chuột.
@@ -65,6 +73,14 @@ struct Drag {
     path: Vec<bool>,
     side_by_side: bool,
     area: Rect,
+}
+
+/// Thứ người dùng muốn đóng.
+#[derive(Clone, Copy, PartialEq)]
+enum Closing {
+    Pane(u64),
+    Tab(usize),
+    Window,
 }
 
 struct Gfx {
@@ -111,7 +127,19 @@ pub struct App {
     /// Ô vừa bị chương trình khác gõ vào, và lúc gỡ nhãn.
     marks: HashMap<u64, Instant>,
     notice: Option<(String, Instant)>,
+    /// Hộp thoại hỏi đóng đang mở.
+    confirm: Option<confirm::Confirm>,
     awake: Option<Awake>,
+    menu: Option<menu::Menu>,
+    /// Tab đang đổi tên và chữ đã gõ.
+    renaming: Option<(usize, String)>,
+    hotkey: Option<crate::quake::Hotkey>,
+    hotkey_text: String,
+    /// Cửa sổ đang ở dạng trượt từ trên xuống.
+    dropped_down: bool,
+    slide: Option<dropdown::Slide>,
+    tab_drag: Option<usize>,
+    tab_click: (usize, Instant),
     divider_click: Instant,
     last_click: (Instant, u8),
     reported_cell: (usize, usize),
@@ -166,7 +194,16 @@ impl App {
             opened_by_control: HashSet::new(),
             marks: HashMap::new(),
             notice: None,
+            confirm: None,
             awake: None,
+            menu: None,
+            renaming: None,
+            hotkey: None,
+            hotkey_text: String::new(),
+            dropped_down: false,
+            slide: None,
+            tab_drag: None,
+            tab_click: (usize::MAX, Instant::now()),
             divider_click: Instant::now() - BLINK,
             last_click: (Instant::now(), 0),
             reported_cell: (usize::MAX, usize::MAX),
@@ -280,6 +317,7 @@ impl App {
         }
         self.apply_background();
         self.apply_control();
+        self.apply_quake();
         self.new_tab();
         if self.tabs.is_empty() {
             return Err(self.error.clone().unwrap_or_else(|| "could not start the shell".into()));
@@ -407,11 +445,23 @@ impl App {
         self.dirty = true;
     }
 
-    fn spawn_pane(&mut self) -> Option<u64> {
+    /// Thư mục cho ô mới: theo ô `from`, ô đầu tiên thì theo `--cwd`.
+    fn directory_for(&self, from: Option<u64>) -> Option<PathBuf> {
+        match from.and_then(|id| self.panes.get(&id)) {
+            Some(p) if self.config.shell.inherit_directory => p.current_directory(),
+            Some(_) => None,
+            None => self.options.cwd.clone(),
+        }
+    }
+
+    /// `profile` = None thì theo loại shell của ô `from` khi chia, còn tab mới
+    /// dùng shell trong cấu hình.
+    fn spawn_pane(&mut self, from: Option<u64>, profile: Option<Profile>) -> Option<u64> {
+        let directory = self.directory_for(from);
         let id = self.next_id;
         self.next_id += 1;
         let size = self.grid_size(self.content_rect());
-        match Pane::spawn(id, &self.config, size, self.proxy.clone()) {
+        match Pane::spawn(id, &self.config, size, self.proxy.clone(), directory, profile) {
             Ok(p) => {
                 self.panes.insert(id, p);
                 Some(id)
@@ -425,8 +475,12 @@ impl App {
     }
 
     fn new_tab(&mut self) {
-        if let Some(id) = self.spawn_pane() {
-            self.tabs.push(Tab { root: Node::Leaf(id), focus: id, zoomed: false });
+        self.new_tab_with(None);
+    }
+
+    fn new_tab_with(&mut self, profile: Option<Profile>) {
+        if let Some(id) = self.spawn_pane(self.focused_id(), profile) {
+            self.tabs.push(Tab { root: Node::Leaf(id), focus: id, zoomed: false, name: None });
             self.active = self.tabs.len() - 1;
             self.relayout();
         }
@@ -436,7 +490,8 @@ impl App {
         if self.tabs.is_empty() {
             return;
         }
-        if let Some(id) = self.spawn_pane() {
+        let profile = self.focused_pane().and_then(|p| p.profile.clone());
+        if let Some(id) = self.spawn_pane(self.focused_id(), profile) {
             let tab = &mut self.tabs[self.active];
             tab.root.split(tab.focus, id, side_by_side);
             tab.focus = id;
@@ -454,7 +509,7 @@ impl App {
             match tab.root.remove(id) {
                 Some(root) => {
                     let focus = if tab.focus == id { root.leaves()[0] } else { tab.focus };
-                    self.tabs.insert(i, Tab { root, focus, zoomed: false });
+                    self.tabs.insert(i, Tab { root, focus, zoomed: false, name: tab.name });
                 }
                 None if self.active > i || self.active >= self.tabs.len() => {
                     self.active = self.active.saturating_sub(1);
@@ -464,6 +519,11 @@ impl App {
         }
         // Cây đã đổi, đường chia đang kéo không còn đúng nữa.
         self.drag = None;
+        // Số thứ tự tab có thể đã đổi.
+        self.menu = None;
+        self.confirm = None;
+        self.renaming = None;
+        self.tab_drag = None;
         if self.tabs.is_empty() {
             el.exit();
         } else {
@@ -547,9 +607,15 @@ impl App {
     fn run(&mut self, el: &ActiveEventLoop, action: Action) {
         match action {
             Action::NewTab => self.new_tab(),
+            Action::ProfileMenu => {
+                let (x, y) = (self.bar().tab_x(self.tabs.len()), self.bar_height());
+                self.open_profile_menu(x, y);
+            }
+            Action::RenameTab => self.start_rename(self.active),
+            Action::CopyMode => self.toggle_copy_mode(),
             Action::ClosePane => {
                 if let Some(id) = self.focused_id() {
-                    self.close_pane(el, id);
+                    self.request_close(el, Closing::Pane(id));
                 }
             }
             Action::NextTab | Action::PrevTab => {
@@ -896,6 +962,7 @@ impl App {
                 self.rebuild_fonts();
                 self.apply_background();
                 self.apply_control();
+                self.apply_quake();
             }
             Err(e) => self.error = Some(format!("Config error, keeping the previous config: {e}")),
         }
@@ -911,7 +978,14 @@ impl App {
         let titles: Vec<String> = self
             .tabs
             .iter()
-            .map(|t| {
+            .enumerate()
+            .map(|(i, t)| {
+                if let Some((_, typed)) = self.renaming.as_ref().filter(|(tab, _)| *tab == i) {
+                    return format!("{typed}_");
+                }
+                if let Some(name) = &t.name {
+                    return if t.zoomed { format!("[zoom] {name}") } else { name.clone() };
+                }
                 let title = short_title(self.panes.get(&t.focus).map_or("", |p| p.title.as_str()));
                 if t.zoomed { format!("[zoom] {title}") } else { title }
             })
@@ -950,7 +1024,7 @@ impl App {
                 let marks = self.search.as_ref().filter(|s| s.pane == id);
                 let link = self.link.as_ref().filter(|(p, _)| *p == id).map(|(_, l)| &l.range);
                 self.animating |=
-                    draw_pane(renderer, fonts, theme, pane, rect, padding, focused, self.blink_on, smooth, marks, link);
+                    draw_pane(renderer, fonts, theme, pane, rect, padding, focused, self.blink_on, smooth, marks, link, id);
             }
         }
 
@@ -1014,15 +1088,21 @@ impl App {
             draw_text(renderer, fonts, &link.url, 4.0 + cw, y + ((h - ch) / 2.0).round(), max, theme.fg, false);
         }
 
-        // Nhãn trên ô mà chương trình khác vừa gõ vào.
+        // Nhãn góc dưới phải: chế độ chép, hoặc chương trình khác vừa gõ vào.
         for &(id, r) in &rects {
-            if self.marks.contains_key(&id) {
-                let (cw, ch) = (fonts.cell_width, fonts.cell_height);
-                let (w, h) = (cw * 4.0, (ch * 1.3).round());
-                let (x, y) = (r.x + r.w - w - 6.0, r.y + r.h - h - 6.0);
-                renderer.round(x, y, w, h, h / 2.0, 0.0, theme.accent, 0.92);
-                draw_text(renderer, fonts, "AI", x + cw, y + ((h - ch) / 2.0).round(), 2, theme.bg, true);
-            }
+            let copying = self.panes.get(&id).is_some_and(|p| p.term.lock().mode().contains(TermMode::VI));
+            let label = if copying {
+                "COPY"
+            } else if self.marks.contains_key(&id) {
+                "AI"
+            } else {
+                continue;
+            };
+            let (cw, ch) = (fonts.cell_width, fonts.cell_height);
+            let (w, h) = (cw * (label.len() as f32 + 2.0), (ch * 1.3).round());
+            let (x, y) = (r.x + r.w - w - 6.0, r.y + r.h - h - 6.0);
+            renderer.round(x, y, w, h, h / 2.0, 0.0, theme.accent, 0.92);
+            draw_text(renderer, fonts, label, x + cw, y + ((h - ch) / 2.0).round(), label.len(), theme.bg, true);
         }
 
         if let Some(splash) = &self.splash {
@@ -1060,6 +1140,14 @@ impl App {
             renderer.rect(0.0, y, width as f32, h, mix(theme.bg, red, 0.3), 1.0);
             let max = (width as f32 / fonts.cell_width) as usize;
             draw_text(renderer, fonts, error, fonts.cell_width, y + fonts.cell_height * 0.25, max.saturating_sub(2), theme.fg, false);
+        }
+
+        if let Some(menu) = &self.menu {
+            menu.draw(renderer, fonts, theme, (width, height));
+        }
+
+        if let Some(confirm) = &self.confirm {
+            confirm.draw(renderer, fonts, theme, (width, height), self.config.window.language == "vi");
         }
 
         renderer.finish(theme.bg, self.config.window.opacity.clamp(0.2, 1.0));
@@ -1115,6 +1203,16 @@ impl App {
 
     fn mouse_down(&mut self, el: &ActiveEventLoop, button: MouseButton) {
         let (x, y) = self.mouse;
+        if self.confirm_click(el) {
+            return;
+        }
+        if self.menu_click(el) {
+            return;
+        }
+        // Bấm ra ngoài thanh thì giữ tên đang gõ.
+        if y >= self.bar_height() {
+            self.finish_rename();
+        }
         if button == MouseButton::Left {
             if let (Some(direction), Some(g)) = (self.edge(x, y), &self.gfx) {
                 let _ = g.window.drag_resize_window(direction);
@@ -1198,17 +1296,26 @@ impl App {
         let hit = self.bar().hit(self.mouse.0, self.mouse.1);
         if button == MouseButton::Middle {
             if let Hit::Tab(i) = hit {
-                for id in self.tabs.get(i).map(|t| t.root.leaves()).unwrap_or_default() {
-                    self.close_pane(el, id);
-                }
+                self.request_close(el, Closing::Tab(i));
+            }
+            return;
+        }
+        if button == MouseButton::Right {
+            match hit {
+                Hit::NewTab => self.open_profile_menu(self.mouse.0, self.bar_height()),
+                Hit::Tab(i) if i < self.tabs.len() => self.open_tab_menu(i, self.mouse.0, self.bar_height()),
+                _ => {}
             }
             return;
         }
         if button != MouseButton::Left {
             return;
         }
+        if !matches!(hit, Hit::Tab(_)) {
+            self.finish_rename();
+        }
         match hit {
-            Hit::Close => el.exit(),
+            Hit::Close => self.request_close(el, Closing::Window),
             Hit::Minimize => {
                 if let Some(g) = &self.gfx {
                     g.window.set_minimized(true);
@@ -1216,10 +1323,10 @@ impl App {
             }
             Hit::Maximize => self.toggle_maximize(),
             Hit::Tab(i) => {
-                if i < self.tabs.len() {
-                    self.active = i;
-                    self.relayout();
+                if self.renaming.as_ref().is_some_and(|(tab, _)| *tab != i) {
+                    self.finish_rename();
                 }
+                self.press_tab(i);
             }
             Hit::NewTab => self.new_tab(),
             Hit::Drag => {
@@ -1267,6 +1374,9 @@ impl App {
     }
 
     fn mouse_up(&mut self, button: MouseButton) {
+        if button == MouseButton::Left {
+            self.tab_drag = None;
+        }
         if button == MouseButton::Left && self.drag.take().is_some() {
             return;
         }
@@ -1445,13 +1555,19 @@ impl ApplicationHandler<UserEvent> for App {
             UserEvent::Term(id, event) => self.term_event(el, id, event),
             UserEvent::ConfigChanged => self.reload(),
             UserEvent::PicturePicked(result) => self.picture_picked(result),
+            UserEvent::Directory(id, path) => {
+                if let Some(p) = self.panes.get_mut(&id) {
+                    p.directory = Some(path);
+                }
+            }
+            UserEvent::Summon => self.summon(),
             UserEvent::Control(request) => self.control_request(request),
         }
     }
 
     fn window_event(&mut self, el: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
         match event {
-            WindowEvent::CloseRequested => el.exit(),
+            WindowEvent::CloseRequested => self.request_close(el, Closing::Window),
             WindowEvent::DroppedFile(path) => self.dropped(path),
             WindowEvent::Resized(size) => {
                 if let (Some(g), Some(w), Some(h)) =
@@ -1483,7 +1599,16 @@ impl ApplicationHandler<UserEvent> for App {
                 self.blink_at = Instant::now() + BLINK;
                 self.dismiss_splash();
                 let base = event.key_without_modifiers();
+                if self.confirm_key(el, &event.logical_key) {
+                    return;
+                }
+                if self.overlay_key(el, &event.logical_key, event.text.as_deref()) {
+                    return;
+                }
                 if self.search_key(&event.logical_key, &base, event.text.as_deref()) {
+                    return;
+                }
+                if self.copy_mode_key(&event.logical_key, &base) {
                     return;
                 }
                 if let Some(action) = self.keymap.lookup(&base, self.mods) {
@@ -1502,7 +1627,12 @@ impl ApplicationHandler<UserEvent> for App {
                 }
             }
             WindowEvent::Ime(Ime::Commit(text)) => {
-                if self.search.is_some() {
+                if self.confirm.is_some() {
+                    return;
+                }
+                if self.renaming.is_some() {
+                    self.type_name(&text);
+                } else if self.search.is_some() {
                     self.type_search(&text);
                 } else if let Some(p) = self.focused_pane() {
                     p.write(text.into_bytes());
@@ -1510,6 +1640,11 @@ impl ApplicationHandler<UserEvent> for App {
             }
             WindowEvent::CursorMoved { position, .. } => {
                 self.mouse = (position.x as f32, position.y as f32);
+                if self.menu.is_some() {
+                    self.menu_hover();
+                    return;
+                }
+                self.drag_tab();
                 self.hover();
                 self.update_link();
                 if self.drag.is_some() {
@@ -1580,6 +1715,9 @@ impl ApplicationHandler<UserEvent> for App {
             }
         }
 
+        if self.step_slide() {
+            sooner(now + FRAME);
+        }
         if let Some(t) = self.expire(now) {
             sooner(t);
         }

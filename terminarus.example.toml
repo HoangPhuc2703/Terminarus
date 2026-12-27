@@ -27,8 +27,15 @@ blur = true        # frosted glass behind the window
 titlebar = "glass" # glass | native
 gpu = "low-power"  # Windows: low-power (integrated GPU) | auto
 splash = true      # welcome screen on start
+confirm_close = true  # ask before closing a pane, a tab or the window
 language = "en"    # welcome screen language: en | vi
 # Restart after changing blur or titlebar, or going from solid to transparent.
+
+# A system-wide key that drops the window down from the top of the screen and
+# hides it again (Windows).
+[quake]
+hotkey = ""        # for example "ctrl+alt+t" or "win+`"
+height = 0.5       # share of the screen height, 0.2 - 1
 
 [cursor]
 shape = "block"    # block | beam | underline
@@ -42,6 +49,7 @@ lines = 5000       # more lines use more memory
 program = ""       # for example "pwsh", "wsl", "/bin/zsh"
 args = []
 working_directory = ""
+inherit_directory = true  # new tabs and panes open where the current one is
 
 [tab_bar]
 always_show = true
@@ -55,6 +63,13 @@ copy_on_select = false
 # any command as you.
 [control]
 access = "off"     # off | read | full
+
+# Shells offered by Ctrl+Shift+L and by right-clicking "+". Without any, the
+# ones installed are listed. Put these at the end of the file.
+# [[profiles]]
+# name = "Ubuntu"
+# program = "wsl.exe"
+# args = ["-d", "Ubuntu"]
 
 # Override single colours of the theme.
 [colors]
@@ -70,6 +85,7 @@ access = "off"     # off | read | full
 # split_right, split_down, focus_next, zoom_pane, search, copy, paste,
 # copy_or_interrupt, font_bigger, font_smaller, font_reset, scroll_page_up,
 # scroll_page_down, scroll_top, scroll_bottom, fullscreen, open_config,
-# choose_background, clear_background, keep_awake
+# choose_background, clear_background, keep_awake, profile_menu, rename_tab,
+# copy_mode
 [keys]
 # "ctrl+alt+enter" = "split_right"

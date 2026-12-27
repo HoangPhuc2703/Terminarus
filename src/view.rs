@@ -1,15 +1,17 @@
 //! Biến trạng thái terminal thành các hình cần vẽ.
-use alacritty_terminal::index::Point;
+use alacritty_terminal::grid::Dimensions;
+use alacritty_terminal::index::{Column, Line, Point};
 use alacritty_terminal::term::cell::Flags;
 use alacritty_terminal::term::color::Colors;
 use alacritty_terminal::term::search::Match;
-use alacritty_terminal::term::TermMode;
+use alacritty_terminal::term::{Term, TermMode};
 use alacritty_terminal::vte::ansi::{Color, CursorShape, NamedColor, Rgb};
 
 use crate::config::Theme;
 use crate::font::Fonts;
 use crate::layout::Rect;
 use crate::pane::Pane;
+use crate::picture;
 use crate::render::Renderer;
 use crate::search::Search;
 
@@ -66,6 +68,7 @@ pub fn draw_pane(
     smooth: f32,
     marks: Option<&Search>,
     link: Option<&Match>,
+    id: u64,
 ) -> bool {
     let (cw, ch) = (fonts.cell_width, fonts.cell_height);
     let (ox, oy) = (rect.x + padding, rect.y + padding);
@@ -79,7 +82,7 @@ pub fn draw_pane(
 
     let cursor_row = cursor.point.line.0 + offset;
     let cursor_visible = cursor.shape != CursorShape::Hidden
-        && content.mode.contains(TermMode::SHOW_CURSOR)
+        && content.mode.intersects(TermMode::SHOW_CURSOR | TermMode::VI)
         && (0..pane.size.rows as i32).contains(&cursor_row);
     let solid_block = focused && cursor.shape == CursorShape::Block;
 
@@ -214,9 +217,10 @@ pub fn draw_pane(
         }
     }
 
+    draw_pictures(renderer, &term, pane, id, rect, (ox, oy), (cw, ch));
+
     // Thanh cuộn chỉ hiện khi đang xem lại lịch sử.
     if offset > 0 {
-        use alacritty_terminal::grid::Dimensions;
         let history = term.grid().history_size() as f32;
         let rows = pane.size.rows as f32;
         let h = (rect.h * rows / (rows + history)).max(24.0);
@@ -225,6 +229,47 @@ pub fn draw_pane(
     }
 
     moving
+}
+
+/// Vẽ các ảnh có ô neo đang thấy được, hoặc ở ngay trên khung nhìn.
+fn draw_pictures<T>(
+    renderer: &mut Renderer,
+    term: &Term<T>,
+    pane: &Pane,
+    id: u64,
+    rect: Rect,
+    (ox, oy): (f32, f32),
+    (cw, ch): (f32, f32),
+) {
+    let store = pane.pictures.lock().unwrap_or_else(|e| e.into_inner());
+    if store.is_empty() {
+        return;
+    }
+    let grid = term.grid();
+    let offset = grid.display_offset() as i32;
+    let first = (-offset - picture::MAX_ROWS as i32).max(term.topmost_line().0);
+    let last = term.screen_lines() as i32 - offset - 1;
+    for line in first..=last {
+        for column in 0..term.columns() {
+            let Some(link) = grid[Line(line)][Column(column)].hyperlink() else { continue };
+            let Some(n) = link.uri().strip_prefix(picture::ANCHOR).and_then(|n| n.parse().ok()) else { continue };
+            let Some(p) = store.get(n) else { continue };
+            // Vừa trong khung chương trình xin, giữ đúng tỉ lệ.
+            let max_w = p.cols.map_or(p.width as f32, |c| c as f32 * cw);
+            let max_h = p.rows.map_or(f32::MAX, |r| r as f32 * ch);
+            let room = rect.x + rect.w - (ox + column as f32 * cw);
+            let scale = (max_w.min(room) / p.width as f32).min(max_h / p.height as f32);
+            let (w, h) = (p.width as f32 * scale, p.height as f32 * scale);
+            let (x, y) = (ox + column as f32 * cw, oy + (line + offset) as f32 * ch);
+            // Cắt phần thò ra khỏi ô.
+            let (top, bottom) = (y.max(rect.y), (y + h).min(rect.y + rect.h));
+            if bottom <= top {
+                continue;
+            }
+            let uv = [0.0, (top - y) / h, 1.0, (bottom - y) / h];
+            renderer.picture((id, n), &p, [x, top, w, bottom - top], uv);
+        }
+    }
 }
 
 /// Ký tự có thể tham gia chữ ghép khi lập trình.

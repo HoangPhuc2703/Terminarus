@@ -19,7 +19,26 @@ pub struct Config {
     pub colors: ColorOverrides,
     pub background: BackgroundConfig,
     pub control: ControlConfig,
+    pub quake: QuakeConfig,
+    /// Shell để chọn khi mở tab; để trống thì tự tìm.
+    pub profiles: Vec<crate::profiles::Profile>,
     pub keys: HashMap<String, String>,
+}
+
+/// Gọi cửa sổ trượt xuống bằng phím tắt toàn hệ thống.
+#[derive(Deserialize, Clone)]
+#[serde(default, deny_unknown_fields)]
+pub struct QuakeConfig {
+    /// Ví dụ "ctrl+alt+t"; để trống = tắt.
+    pub hotkey: String,
+    /// Phần chiều cao màn hình, 0.2 - 1.
+    pub height: f32,
+}
+
+impl Default for QuakeConfig {
+    fn default() -> Self {
+        Self { hotkey: String::new(), height: 0.5 }
+    }
 }
 
 /// Cho chương trình khác (agent AI, script) làm việc với các ô.
@@ -85,13 +104,15 @@ pub struct WindowConfig {
     pub gpu: String,
     /// Màn chào khi mở.
     pub splash: bool,
+    /// Hỏi lại trước khi đóng ô, tab hoặc cửa sổ.
+    pub confirm_close: bool,
     /// Ngôn ngữ màn chào: "en" | "vi".
     pub language: String,
 }
 
 impl Default for WindowConfig {
     fn default() -> Self {
-        Self { columns: 110, rows: 30, padding: 12.0, opacity: 0.78, blur: true, titlebar: "glass".into(), gpu: "low-power".into(), splash: true, language: "en".into() }
+        Self { columns: 110, rows: 30, padding: 12.0, opacity: 0.78, blur: true, titlebar: "glass".into(), gpu: "low-power".into(), splash: true, confirm_close: true, language: "en".into() }
     }
 }
 
@@ -123,12 +144,20 @@ impl Default for Scrollback {
     }
 }
 
-#[derive(Deserialize, Clone, Default)]
+#[derive(Deserialize, Clone)]
 #[serde(default, deny_unknown_fields)]
 pub struct ShellConfig {
     pub program: String,
     pub args: Vec<String>,
     pub working_directory: String,
+    /// Tab và ô mới mở ở thư mục của ô đang chọn.
+    pub inherit_directory: bool,
+}
+
+impl Default for ShellConfig {
+    fn default() -> Self {
+        Self { program: String::new(), args: Vec::new(), working_directory: String::new(), inherit_directory: true }
+    }
 }
 
 #[derive(Deserialize, Clone)]
@@ -273,6 +302,9 @@ impl Config {
         }
         if !["off", "read", "full"].contains(&cfg.control.access.as_str()) {
             return Err("control.access must be \"off\", \"read\" or \"full\"".into());
+        }
+        if !cfg.quake.hotkey.trim().is_empty() {
+            crate::quake::parse(&cfg.quake.hotkey)?;
         }
         let b = &cfg.background;
         if !["cover", "contain", "tile"].contains(&b.fit.as_str()) {

@@ -1,5 +1,6 @@
 //! Một ô terminal: shell + lưới ký tự.
 use std::borrow::Cow;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
@@ -13,13 +14,20 @@ use alacritty_terminal::vte::ansi::{CursorShape, CursorStyle};
 use winit::event_loop::EventLoopProxy;
 
 use crate::config::Config;
+use crate::picture;
+use crate::profiles::Profile;
 use crate::control::{endpoint_path, ENV_CONTROL, ENV_PANE};
+use crate::shell::{self, Tap};
 
 pub enum UserEvent {
     Term(u64, Event),
     ConfigChanged,
     /// Hộp thoại chọn ảnh vừa đóng.
     PicturePicked(Result<Option<std::path::PathBuf>, String>),
+    /// Phím tắt toàn hệ thống vừa được bấm.
+    Summon,
+    /// Shell trong ô báo thư mục đang đứng.
+    Directory(u64, PathBuf),
     /// Yêu cầu từ kênh điều khiển.
     Control(crate::control::Request),
 }
@@ -76,6 +84,12 @@ pub struct Pane {
     pub term: Arc<FairMutex<Term<Listener>>>,
     pub pending: Arc<AtomicBool>,
     pub title: String,
+    pub pictures: picture::Store,
+    /// Thư mục shell báo về, nếu có.
+    pub directory: Option<PathBuf>,
+    shell_pid: Option<u32>,
+    /// Loại shell đã chọn; None = shell trong cấu hình.
+    pub profile: Option<Profile>,
     pub size: Size,
     /// Vị trí con trỏ đang hiển thị (pixel), dùng cho hiệu ứng trượt.
     pub cursor_at: Option<(f32, f32)>,
@@ -96,47 +110,77 @@ pub fn term_config(config: &Config) -> term::Config {
     }
 }
 
-fn default_shell() -> Option<tty::Shell> {
-    // Unix: để None, thư viện tự dùng shell đăng nhập của người dùng.
+/// Chương trình shell cần chạy. Trên Unix, để trống thì thư viện tự dùng shell
+/// đăng nhập của người dùng.
+fn command(program: &str, args: &[String]) -> Option<tty::Shell> {
+    if !program.is_empty() {
+        return Some(tty::Shell::new(program.into(), shell::integration(program, args)));
+    }
     if !cfg!(windows) {
         return None;
     }
     let has_pwsh = std::env::var_os("PATH")
         .is_some_and(|p| std::env::split_paths(&p).any(|d| d.join("pwsh.exe").is_file()));
     let program = if has_pwsh { "pwsh.exe" } else { "powershell.exe" };
-    Some(tty::Shell::new(program.into(), vec!["-NoLogo".into()]))
+    Some(tty::Shell::new(program.into(), shell::integration(program, &["-NoLogo".into()])))
 }
 
 impl Pane {
-    pub fn spawn(id: u64, config: &Config, size: Size, proxy: EventLoopProxy<UserEvent>) -> std::io::Result<Self> {
+    pub fn spawn(
+        id: u64,
+        config: &Config,
+        size: Size,
+        proxy: EventLoopProxy<UserEvent>,
+        directory: Option<PathBuf>,
+        profile: Option<Profile>,
+    ) -> std::io::Result<Self> {
         let pending = Arc::new(AtomicBool::new(false));
+        let program = profile.as_ref().map_or(config.shell.program.as_str(), |p| p.program.as_str());
+        let extra = shell::environment(program);
+        let report = proxy.clone();
         let listener = Listener { pane: id, proxy, pending: pending.clone() };
         let shell = &config.shell;
         let dir = &shell.working_directory;
         #[allow(clippy::needless_update)]
         let options = tty::Options {
-            shell: if shell.program.is_empty() {
-                default_shell()
-            } else {
-                Some(tty::Shell::new(shell.program.clone(), shell.args.clone()))
+            shell: match &profile {
+                Some(p) => command(&p.program, &p.args),
+                None => command(&shell.program, &shell.args),
             },
-            working_directory: if dir.is_empty() { dirs::home_dir() } else { Some(dir.into()) },
+            working_directory: directory
+                .clone()
+                .filter(|d| d.is_dir())
+                .or_else(|| (!dir.is_empty()).then(|| dir.into()))
+                .or_else(dirs::home_dir),
             drain_on_exit: false,
             env: [
                 ("TERM_PROGRAM".to_string(), "terminarus".to_string()),
                 (ENV_PANE.to_string(), id.to_string()),
                 (ENV_CONTROL.to_string(), endpoint_path(std::process::id()).to_string_lossy().into_owned()),
             ]
-            .into(),
+            .into_iter()
+            .chain(extra)
+            .chain([("TERMINARUS_CELL".to_string(), format!("{}x{}", size.cell_width, size.cell_height))])
+            .collect(),
             #[cfg(windows)]
             escape_args: true,
         };
         let term = Arc::new(FairMutex::new(Term::new(term_config(config), &size, listener.clone())));
         let pty = tty::new(&options, size.into(), id)?;
+        let shell_pid = shell::pid(&pty);
+        let pictures = picture::Store::default();
+        let pty = Tap::new(pty, pictures.clone(), move |path| {
+            let _ = report.send_event(UserEvent::Directory(id, path));
+        });
         let event_loop = EventLoop::new(term.clone(), listener, pty, false, false)?;
         let sender = event_loop.channel();
         let _ = event_loop.spawn();
-        Ok(Self { term, pending, title: String::new(), size, cursor_at: None, sender })
+        Ok(Self { term, pending, title: String::new(), pictures, directory, shell_pid, profile, size, cursor_at: None, sender })
+    }
+
+    /// Thư mục để tab hoặc ô mới mở theo.
+    pub fn current_directory(&self) -> Option<PathBuf> {
+        self.directory.clone().or_else(|| self.shell_pid.and_then(shell::process_directory))
     }
 
     pub fn write(&self, bytes: impl Into<Cow<'static, [u8]>>) {

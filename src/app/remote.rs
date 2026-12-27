@@ -129,7 +129,8 @@ impl App {
                     "down" => false,
                     _ => return Err("direction must be right or down".into()),
                 };
-                let id = self.spawn_pane().ok_or("could not start the shell")?;
+                let profile = self.panes[&target].profile.clone();
+                let id = self.spawn_pane(Some(target), profile).ok_or("could not start the shell")?;
                 if let Some(tab) = self.tabs.iter_mut().find(|t| t.root.leaves().contains(&target)) {
                     tab.root.split(target, id, side_by_side);
                     tab.zoomed = false;
@@ -139,8 +140,8 @@ impl App {
                 Ok(self.opened(id))
             }
             "new_tab" => {
-                let id = self.spawn_pane().ok_or("could not start the shell")?;
-                self.tabs.push(Tab { root: Node::Leaf(id), focus: id, zoomed: false });
+                let id = self.spawn_pane(self.focused_id(), None).ok_or("could not start the shell")?;
+                self.tabs.push(Tab { root: Node::Leaf(id), focus: id, zoomed: false, name: None });
                 Ok(self.opened(id))
             }
             "close" => {
@@ -202,7 +203,7 @@ impl App {
                         }))
                     })
                     .collect();
-                json!({ "tab": i + 1, "active": i == self.active, "panes": panes })
+                json!({ "tab": i + 1, "name": tab.name, "active": i == self.active, "panes": panes })
             })
             .collect();
         json!({ "tabs": tabs })
