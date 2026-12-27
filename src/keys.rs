@@ -194,6 +194,14 @@ pub fn encode(key: &Key, base: &Key, text: Option<&str>, mods: ModifiersState, m
     let m = 1 + shift as u8 + 2 * alt as u8 + 4 * ctrl as u8;
     let app = mode.contains(TermMode::APP_CURSOR);
 
+    if mode.intersects(TermMode::DISAMBIGUATE_ESC_CODES | TermMode::REPORT_ALL_KEYS_AS_ESC) {
+        if let Some(bytes) = kitty(key, base, text, mods, mode) {
+            return Some(bytes);
+        }
+    } else if matches!(key, Key::Named(NamedKey::Enter)) && shift && !ctrl && !alt {
+        return Some(shift_enter(mode, cfg!(windows)).to_vec());
+    }
+
     let cursor = |c: char| {
         if m > 1 {
             format!("\x1b[1;{m}{c}")
@@ -274,6 +282,54 @@ pub fn encode(key: &Key, base: &Key, text: Option<&str>, mods: ModifiersState, m
     Some(if alt_gr { bytes } else { esc(bytes) })
 }
 
+/// Shift+Enter cho chương trình không dùng giao thức Kitty. Không có một mã
+/// nào dùng được cho mọi chương trình:
+/// - Giao diện kiểu Claude Code bật "bracketed paste" và hiểu ESC CR là xuống dòng.
+/// - PSReadLine qua ConPTY chỉ nhận sự kiện phím Windows (win32-input-mode).
+fn shift_enter(mode: TermMode, windows: bool) -> &'static [u8] {
+    if mode.contains(TermMode::BRACKETED_PASTE) {
+        b"\x1b\r"
+    } else if windows {
+        b"\x1b[13;28;13;1;16;1_\x1b[13;28;13;0;16;1_"
+    } else {
+        b"\r"
+    }
+}
+
+/// Giao thức bàn phím Kitty, mức phân biệt phím: chương trình đã yêu cầu thì
+/// phím kèm Ctrl/Alt/Super được gửi dạng `CSI mã;bổ-trợ u`. Trả về None cho
+/// những phím vẫn gửi theo kiểu xterm.
+fn kitty(key: &Key, base: &Key, text: Option<&str>, mods: ModifiersState, mode: TermMode) -> Option<Vec<u8>> {
+    let all = mode.contains(TermMode::REPORT_ALL_KEYS_AS_ESC);
+    let m = 1
+        + mods.shift_key() as u8
+        + 2 * mods.alt_key() as u8
+        + 4 * mods.control_key() as u8
+        + 8 * mods.super_key() as u8;
+    let code = |n: u32| Some(if m > 1 { format!("\x1b[{n};{m}u") } else { format!("\x1b[{n}u") }.into_bytes());
+    if let Key::Named(named) = key {
+        return match named {
+            NamedKey::Escape => code(27),
+            NamedKey::Enter if m > 1 || all => code(13),
+            NamedKey::Tab if m > 1 || all => code(9),
+            NamedKey::Backspace if m > 1 || all => code(127),
+            NamedKey::Space if m > 2 || all => code(32),
+            _ => None,
+        };
+    }
+    // AltGr trên Windows: Ctrl+Alt nhưng vẫn ra ký tự.
+    let alt_gr = cfg!(windows)
+        && mods.control_key()
+        && mods.alt_key()
+        && text.is_some_and(|t| !t.chars().any(char::is_control));
+    let chord = mods.control_key() || mods.alt_key() || mods.super_key();
+    if alt_gr || !(chord || all) {
+        return None;
+    }
+    let Key::Character(c) = base else { return None };
+    code(c.chars().next()?.to_lowercase().next()? as u32)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -294,6 +350,25 @@ mod tests {
         assert_eq!(map.lookup(&ch("e"), cs), Some(Action::SplitRight));
         assert_eq!(map.lookup(&ch("+"), ModifiersState::CONTROL), Some(Action::FontBigger));
         assert!(Keymap::new(&HashMap::from([("ctrl+x".into(), "bay".into())])).is_err());
+    }
+
+    #[test]
+    fn shift_enter_depends_on_the_program() {
+        assert_eq!(shift_enter(TermMode::BRACKETED_PASTE, true), b"\x1b\r");
+        assert!(shift_enter(TermMode::empty(), true).starts_with(b"\x1b[13;28;13;1;16"));
+        assert_eq!(shift_enter(TermMode::empty(), false), b"\r");
+    }
+
+    #[test]
+    fn kitty_protocol_when_asked() {
+        let mode = TermMode::DISAMBIGUATE_ESC_CODES;
+        let enter = Key::Named(NamedKey::Enter);
+        let send = |key: &Key, text, mods| encode(key, key, text, mods, mode).unwrap();
+        assert_eq!(send(&enter, None, ModifiersState::SHIFT), b"\x1b[13;2u");
+        assert_eq!(send(&enter, None, ModifiersState::empty()), b"\r");
+        assert_eq!(send(&ch("c"), None, ModifiersState::CONTROL), b"\x1b[99;5u");
+        assert_eq!(send(&Key::Named(NamedKey::Escape), None, ModifiersState::empty()), b"\x1b[27u");
+        assert_eq!(send(&ch("a"), Some("a"), ModifiersState::empty()), b"a");
     }
 
     #[test]

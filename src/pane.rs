@@ -91,6 +91,7 @@ pub fn term_config(config: &Config) -> term::Config {
     term::Config {
         scrolling_history: config.scrollback.lines,
         default_cursor_style: CursorStyle { shape, blinking: config.cursor.blink },
+        kitty_keyboard: true,
         ..term::Config::default()
     }
 }
