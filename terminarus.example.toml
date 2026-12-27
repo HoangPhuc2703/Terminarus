@@ -49,6 +49,13 @@ always_show = true
 [selection]
 copy_on_select = false
 
+# Let AI agents and scripts on this computer work with your panes (see
+# "AI agents" in the README). "read" = list and read panes; "full" = also type,
+# open panes and keep the computer awake. Anything allowed to type here can run
+# any command as you.
+[control]
+access = "off"     # off | read | full
+
 # Override single colours of the theme.
 [colors]
 # background = "#000000"

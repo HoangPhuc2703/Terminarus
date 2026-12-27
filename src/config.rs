@@ -18,7 +18,22 @@ pub struct Config {
     pub theme: String,
     pub colors: ColorOverrides,
     pub background: BackgroundConfig,
+    pub control: ControlConfig,
     pub keys: HashMap<String, String>,
+}
+
+/// Cho chương trình khác (agent AI, script) làm việc với các ô.
+#[derive(Deserialize, Clone)]
+#[serde(default, deny_unknown_fields)]
+pub struct ControlConfig {
+    /// "off" | "read" | "full"
+    pub access: String,
+}
+
+impl Default for ControlConfig {
+    fn default() -> Self {
+        Self { access: "off".into() }
+    }
 }
 
 #[derive(Deserialize, Clone, PartialEq)]
@@ -255,6 +270,9 @@ impl Config {
         cfg.theme()?;
         if !["en", "vi"].contains(&cfg.window.language.as_str()) {
             return Err("window.language must be \"en\" or \"vi\"".into());
+        }
+        if !["off", "read", "full"].contains(&cfg.control.access.as_str()) {
+            return Err("control.access must be \"off\", \"read\" or \"full\"".into());
         }
         let b = &cfg.background;
         if !["cover", "contain", "tile"].contains(&b.fit.as_str()) {
