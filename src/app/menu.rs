@@ -1,0 +1,231 @@
+//! Menu nổi (chọn shell, menu của tab), đổi tên tab và kéo đổi thứ tự.
+use std::time::{Duration, Instant};
+
+use winit::event_loop::ActiveEventLoop;
+use winit::keyboard::{Key, NamedKey};
+
+use super::{App, Closing};
+use crate::chrome::Hit;
+use crate::config::Theme;
+use crate::font::Fonts;
+use crate::profiles::{self, Profile};
+use crate::render::Renderer;
+use crate::view::{draw_text, mix};
+
+#[derive(Clone)]
+pub enum Choice {
+    NewTab(Profile),
+    Rename(usize),
+    Close(usize),
+}
+
+pub struct Menu {
+    x: f32,
+    y: f32,
+    pub items: Vec<(String, Choice)>,
+    pub selected: usize,
+}
+
+impl Menu {
+    /// Khung của menu, đã đẩy vào trong cửa sổ.
+    fn frame(&self, cw: f32, ch: f32, window: (u32, u32)) -> (f32, f32, f32, f32) {
+        let longest = self.items.iter().map(|(label, _)| label.chars().count()).max().unwrap_or(0);
+        let w = (longest as f32 + 6.0) * cw;
+        let h = self.items.len() as f32 * row_height(ch) + ch * 0.6;
+        let x = self.x.min(window.0 as f32 - w - 4.0).max(4.0);
+        let y = self.y.min(window.1 as f32 - h - 4.0).max(4.0);
+        (x, y, w, h)
+    }
+
+    fn item_at(&self, cw: f32, ch: f32, window: (u32, u32), at: (f32, f32)) -> Option<usize> {
+        let (x, y, w, _) = self.frame(cw, ch, window);
+        if at.0 < x || at.0 >= x + w || at.1 < y + ch * 0.3 {
+            return None;
+        }
+        let i = ((at.1 - y - ch * 0.3) / row_height(ch)) as usize;
+        (i < self.items.len()).then_some(i)
+    }
+
+    pub fn draw(&self, renderer: &mut Renderer, fonts: &mut Fonts, theme: &Theme, window: (u32, u32)) {
+        let (cw, ch) = (fonts.cell_width, fonts.cell_height);
+        let (x, y, w, h) = self.frame(cw, ch, window);
+        renderer.round(x, y, w, h, ch * 0.5, 0.0, mix(theme.bg, theme.fg, 0.1), 0.98);
+        renderer.round(x, y, w, h, ch * 0.5, 1.0, theme.fg, 0.3);
+        for (i, (label, _)) in self.items.iter().enumerate() {
+            let top = y + ch * 0.3 + i as f32 * row_height(ch);
+            if i == self.selected {
+                let inset = ch * 0.25;
+                renderer.round(x + inset, top, w - inset * 2.0, row_height(ch), ch * 0.35, 0.0, theme.accent, 0.3);
+            }
+            let text_y = top + ((row_height(ch) - ch) / 2.0).round();
+            draw_text(renderer, fonts, &(i + 1).to_string(), x + cw, text_y, 2, theme.muted, false);
+            draw_text(renderer, fonts, label, x + cw * 4.0, text_y, label.chars().count() + 1, theme.fg, false);
+        }
+    }
+}
+
+fn row_height(ch: f32) -> f32 {
+    (ch * 1.5).round()
+}
+
+impl App {
+    fn available_profiles(&self) -> Vec<Profile> {
+        if self.config.profiles.is_empty() {
+            profiles::detect()
+        } else {
+            self.config.profiles.clone()
+        }
+    }
+
+    pub(super) fn open_profile_menu(&mut self, x: f32, y: f32) {
+        let items = self.available_profiles().into_iter().map(|p| (p.name.clone(), Choice::NewTab(p))).collect();
+        self.open_menu(x, y, items);
+    }
+
+    pub(super) fn open_tab_menu(&mut self, tab: usize, x: f32, y: f32) {
+        let vi = self.config.window.language == "vi";
+        let rename = if vi { "Đổi tên tab" } else { "Rename tab" };
+        let close = if vi { "Đóng tab" } else { "Close tab" };
+        self.open_menu(x, y, vec![(rename.into(), Choice::Rename(tab)), (close.into(), Choice::Close(tab))]);
+    }
+
+    fn open_menu(&mut self, x: f32, y: f32, items: Vec<(String, Choice)>) {
+        self.renaming = None;
+        self.menu = (!items.is_empty()).then_some(Menu { x, y, items, selected: 0 });
+        self.dirty = true;
+    }
+
+    fn choose(&mut self, el: &ActiveEventLoop, index: usize) {
+        let Some(mut menu) = self.menu.take() else { return };
+        self.dirty = true;
+        if index >= menu.items.len() {
+            return;
+        }
+        match menu.items.swap_remove(index).1 {
+            Choice::NewTab(profile) => self.new_tab_with(Some(profile)),
+            Choice::Rename(tab) => self.start_rename(tab),
+            Choice::Close(tab) => self.request_close(el, Closing::Tab(tab)),
+        }
+    }
+
+    /// Phím khi menu hoặc ô đổi tên đang mở. Trả về true nếu đã dùng phím.
+    pub(super) fn overlay_key(&mut self, el: &ActiveEventLoop, key: &Key, text: Option<&str>) -> bool {
+        if let Some(menu) = &mut self.menu {
+            let n = menu.items.len();
+            match key {
+                Key::Named(NamedKey::ArrowDown | NamedKey::Tab) => menu.selected = (menu.selected + 1) % n,
+                Key::Named(NamedKey::ArrowUp) => menu.selected = (menu.selected + n - 1) % n,
+                Key::Named(NamedKey::Enter) => {
+                    let i = menu.selected;
+                    self.choose(el, i);
+                }
+                Key::Named(NamedKey::Escape) => self.menu = None,
+                Key::Character(c) => {
+                    if let Some(i @ 1..) = c.parse::<usize>().ok().filter(|i| *i <= n) {
+                        self.choose(el, i - 1);
+                    }
+                }
+                _ => {}
+            }
+            self.dirty = true;
+            return true;
+        }
+        let Some((_, name)) = &mut self.renaming else { return false };
+        match key {
+            Key::Named(NamedKey::Enter) => self.finish_rename(),
+            Key::Named(NamedKey::Escape) => self.renaming = None,
+            Key::Named(NamedKey::Backspace) => {
+                if self.mods.control_key() {
+                    name.clear();
+                } else {
+                    name.pop();
+                }
+            }
+            _ => {
+                if let Some(text) = text.filter(|_| !self.mods.control_key()) {
+                    self.type_name(text);
+                }
+            }
+        }
+        self.dirty = true;
+        true
+    }
+
+    pub(super) fn type_name(&mut self, text: &str) {
+        if let Some((_, name)) = &mut self.renaming {
+            name.extend(text.chars().filter(|c| !c.is_control()).take(40usize.saturating_sub(name.chars().count())));
+            self.dirty = true;
+        }
+    }
+
+    pub(super) fn start_rename(&mut self, tab: usize) {
+        if let Some(t) = self.tabs.get(tab) {
+            self.renaming = Some((tab, t.name.clone().unwrap_or_default()));
+            self.dirty = true;
+        }
+    }
+
+    /// Tên rỗng thì trở lại tiêu đề tự động.
+    pub(super) fn finish_rename(&mut self) {
+        if let Some((tab, name)) = self.renaming.take() {
+            if let Some(t) = self.tabs.get_mut(tab) {
+                t.name = Some(name.trim().to_string()).filter(|n| !n.is_empty());
+            }
+            self.dirty = true;
+        }
+    }
+
+    /// Chuột khi menu đang mở: chọn mục, hoặc bấm ra ngoài để đóng.
+    pub(super) fn menu_click(&mut self, el: &ActiveEventLoop) -> bool {
+        let (Some(menu), Some(fonts)) = (&self.menu, &self.fonts) else { return false };
+        match menu.item_at(fonts.cell_width, fonts.cell_height, self.window_size(), self.mouse) {
+            Some(i) => self.choose(el, i),
+            None => {
+                self.menu = None;
+                self.dirty = true;
+            }
+        }
+        true
+    }
+
+    pub(super) fn menu_hover(&mut self) {
+        let window = self.window_size();
+        let (Some(menu), Some(fonts)) = (&mut self.menu, &self.fonts) else { return };
+        if let Some(i) = menu.item_at(fonts.cell_width, fonts.cell_height, window, self.mouse) {
+            if i != menu.selected {
+                menu.selected = i;
+                self.dirty = true;
+            }
+        }
+    }
+
+    /// Bấm trái vào tab: chọn, bấm đúp thì đổi tên, giữ rồi kéo thì đổi chỗ.
+    pub(super) fn press_tab(&mut self, i: usize) {
+        if i >= self.tabs.len() {
+            return;
+        }
+        let (last, at) = self.tab_click;
+        if last == i && at.elapsed() < Duration::from_millis(400) {
+            self.start_rename(i);
+        } else {
+            self.tab_drag = Some(i);
+            self.active = i;
+            self.relayout();
+        }
+        self.tab_click = (i, Instant::now());
+    }
+
+    pub(super) fn drag_tab(&mut self) {
+        let Some(from) = self.tab_drag else { return };
+        // Chỉ xét hoành độ, để kéo trượt khỏi thanh vẫn đổi chỗ được.
+        let Hit::Tab(to) = self.bar().hit(self.mouse.0, self.bar_height() / 2.0) else { return };
+        if to != from && to < self.tabs.len() && from < self.tabs.len() {
+            let tab = self.tabs.remove(from);
+            self.tabs.insert(to, tab);
+            self.active = to;
+            self.tab_drag = Some(to);
+            self.tab_click.1 = Instant::now() - Duration::from_secs(1);
+            self.dirty = true;
+        }
+    }
+}
