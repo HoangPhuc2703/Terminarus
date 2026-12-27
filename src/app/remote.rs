@@ -6,9 +6,10 @@ use alacritty_terminal::term::TermMode;
 use serde_json::{json, Value};
 use winit::keyboard::{Key, ModifiersState, NamedKey};
 
-use super::App;
+use super::{App, Tab};
 use crate::control::{Request, Server};
 use crate::keys;
+use crate::layout::Node;
 use crate::screen;
 
 /// Nhãn "AI" còn hiện bao lâu sau lần gõ cuối.
@@ -118,12 +119,50 @@ impl App {
                 self.mark(id);
                 Ok(json!({ "sent": true }))
             }
+            "split" => {
+                let target = self.pane_of(params)?;
+                let side_by_side = match params["direction"].as_str().unwrap_or("right") {
+                    "right" => true,
+                    "down" => false,
+                    _ => return Err("direction must be right or down".into()),
+                };
+                let id = self.spawn_pane().ok_or("could not start the shell")?;
+                if let Some(tab) = self.tabs.iter_mut().find(|t| t.root.leaves().contains(&target)) {
+                    tab.root.split(target, id, side_by_side);
+                    tab.zoomed = false;
+                }
+                // Cây đã đổi, đường chia đang kéo không còn đúng nữa.
+                self.drag = None;
+                Ok(self.opened(id))
+            }
+            "new_tab" => {
+                let id = self.spawn_pane().ok_or("could not start the shell")?;
+                self.tabs.push(Tab { root: Node::Leaf(id), focus: id, zoomed: false });
+                Ok(self.opened(id))
+            }
+            "close" => {
+                let id = self.pane_of(params)?;
+                if !self.opened_by_control.contains(&id) {
+                    return Err("only panes opened through control can be closed".into());
+                }
+                // Đóng qua hàng đợi sự kiện, cùng đường với shell tự thoát.
+                let exit = alacritty_terminal::event::Event::Exit;
+                let _ = self.proxy.send_event(crate::pane::UserEvent::Term(id, exit));
+                Ok(json!({ "closed": true }))
+            }
             other => Err(format!("unknown method \"{other}\"")),
         }
     }
 
     fn pane_of(&self, params: &Value) -> Result<u64, String> {
         params["pane"].as_u64().filter(|id| self.panes.contains_key(id)).ok_or_else(|| "no such pane".into())
+    }
+
+    fn opened(&mut self, id: u64) -> Value {
+        self.opened_by_control.insert(id);
+        self.relayout();
+        self.mark(id);
+        json!({ "pane": id })
     }
 
     fn list(&self) -> Value {

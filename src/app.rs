@@ -1,7 +1,7 @@
 //! Cửa sổ, sự kiện và điều phối các tab.
 mod remote;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::num::NonZeroU32;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -105,6 +105,8 @@ pub struct App {
     /// Hộp thoại chọn ảnh đang mở.
     picking: bool,
     control: Option<Server>,
+    /// Ô do kênh điều khiển mở; chỉ những ô này nó được đóng.
+    opened_by_control: HashSet<u64>,
     /// Ô vừa bị chương trình khác gõ vào, và lúc gỡ nhãn.
     marks: HashMap<u64, Instant>,
     divider_click: Instant,
@@ -158,6 +160,7 @@ impl App {
             drag: None,
             picking: false,
             control: None,
+            opened_by_control: HashSet::new(),
             marks: HashMap::new(),
             divider_click: Instant::now() - BLINK,
             last_click: (Instant::now(), 0),
