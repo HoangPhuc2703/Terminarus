@@ -27,6 +27,7 @@ use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
 use winit::window::WindowAttributes;
 use winit::window::{CursorIcon, Fullscreen, ResizeDirection, Window, WindowId};
 
+use crate::awake::Awake;
 use crate::background;
 use crate::chrome::{short_title, Bar, Hit};
 use crate::config::{BackgroundConfig, Config, Theme, SAMPLE};
@@ -110,6 +111,7 @@ pub struct App {
     /// Ô vừa bị chương trình khác gõ vào, và lúc gỡ nhãn.
     marks: HashMap<u64, Instant>,
     notice: Option<(String, Instant)>,
+    awake: Option<Awake>,
     divider_click: Instant,
     last_click: (Instant, u8),
     reported_cell: (usize, usize),
@@ -164,6 +166,7 @@ impl App {
             opened_by_control: HashSet::new(),
             marks: HashMap::new(),
             notice: None,
+            awake: None,
             divider_click: Instant::now() - BLINK,
             last_click: (Instant::now(), 0),
             reported_cell: (usize::MAX, usize::MAX),
@@ -616,6 +619,22 @@ impl App {
             Action::OpenConfig => self.open_config(),
             Action::ClearBackground => self.choose_background(None),
             Action::ChooseBackground => self.pick_background(),
+            Action::KeepAwake => {
+                let on = self.awake.is_none();
+                let vi = self.config.window.language == "vi";
+                match self.set_awake(on) {
+                    Ok(()) => self.notify(
+                        match (on, vi) {
+                            (true, false) => "The computer will stay awake (Ctrl+Shift+K to stop)",
+                            (false, false) => "The computer may sleep again",
+                            (true, true) => "Máy sẽ không ngủ (Ctrl+Shift+K để tắt)",
+                            (false, true) => "Máy được ngủ trở lại",
+                        }
+                        .into(),
+                    ),
+                    Err(e) => self.error = Some(e),
+                }
+            }
         }
         self.dirty = true;
     }
@@ -1015,6 +1034,11 @@ impl App {
             // Lớp phủ nhẹ để thanh tách khỏi nội dung mà vẫn thấy nền mờ.
             renderer.rect(0.0, 0.0, width as f32, bar, theme.bar, 0.25);
             chrome.draw(renderer, fonts, theme, &titles, self.active, pill_x, self.hover, self.focused);
+            if self.awake.is_some() {
+                let x = width as f32 - fonts.cell_width * 7.0;
+                let y = ((bar - fonts.cell_height) / 2.0).round();
+                draw_text(renderer, fonts, "awake", x, y, 5, theme.accent, false);
+            }
         }
 
         if let Some((message, _)) = &self.notice {

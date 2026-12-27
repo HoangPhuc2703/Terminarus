@@ -8,6 +8,7 @@ use winit::keyboard::{Key, ModifiersState, NamedKey};
 use winit::window::UserAttentionType;
 
 use super::{App, Tab};
+use crate::awake::Awake;
 use crate::control::{Request, Server};
 use crate::keys;
 use crate::layout::Node;
@@ -160,6 +161,11 @@ impl App {
                 }
                 Ok(json!({ "shown": true }))
             }
+            "keep_awake" => {
+                let on = params["on"].as_bool().ok_or("on must be true or false")?;
+                self.set_awake(on)?;
+                Ok(json!({ "awake": on }))
+            }
             other => Err(format!("unknown method \"{other}\"")),
         }
     }
@@ -211,6 +217,14 @@ impl App {
     pub(super) fn notify(&mut self, message: String) {
         self.notice = Some((message, Instant::now() + NOTICE));
         self.dirty = true;
+    }
+
+    pub(super) fn set_awake(&mut self, on: bool) -> Result<(), String> {
+        if on != self.awake.is_some() {
+            self.awake = if on { Some(Awake::start()?) } else { None };
+            self.dirty = true;
+        }
+        Ok(())
     }
 
     /// Gỡ nhãn và thông báo đã hết hạn; trả về lúc cần thức dậy kế tiếp.

@@ -30,6 +30,7 @@ pub enum Action {
     ChooseBackground,
     Search,
     ZoomPane,
+    KeepAwake,
 }
 
 fn action(name: &str) -> Result<Option<Action>, String> {
@@ -59,6 +60,7 @@ fn action(name: &str) -> Result<Option<Action>, String> {
         "choose_background" => ChooseBackground,
         "search" => Search,
         "zoom_pane" => ZoomPane,
+        "keep_awake" => KeepAwake,
         _ => match name.strip_prefix("tab_").and_then(|n| n.parse::<usize>().ok()) {
             Some(n @ 1..=9) => Tab(n - 1),
             _ => return Err(format!("unknown action \"{name}\"")),
@@ -146,6 +148,7 @@ impl Keymap {
             ("ctrl+shift+i", "choose_background"),
             ("ctrl+shift+f", "search"),
             ("ctrl+shift+z", "zoom_pane"),
+            ("ctrl+shift+k", "keep_awake"),
         ];
         if cfg!(windows) {
             defaults.extend([("ctrl+v", "paste"), ("ctrl+c", "copy_or_interrupt")]);
