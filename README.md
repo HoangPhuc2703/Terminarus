@@ -19,6 +19,7 @@ but the window has not been tried on real machines yet; reports are welcome.
 - Search through the scrollback
 - Glass title bar with acrylic blur (Windows 11) or background blur (macOS, KDE)
 - Your own background image: press Ctrl+Shift+I, or hold Shift and drop a JPG or PNG on the window
+- AI agents can read and drive panes through MCP, off unless you turn it on
 - Programming ligatures (`->`, `=>`, `!=`) with fonts that have them; `ligatures = false` turns them off
 - Five themes, per-colour overrides, user-defined key bindings
 - Nerd Font icons, colour emoji, CJK and Vietnamese text
@@ -64,6 +65,7 @@ Debian/Ubuntu: `libxkbcommon-dev libwayland-dev libx11-dev libgl1-mesa-dev`.
 | Shift+PageUp / PageDown | scroll history |
 | Ctrl+Shift+I | choose a background image |
 | Ctrl+Shift+B | remove background image |
+| Ctrl+Shift+K | keep the computer awake / stop |
 | Ctrl+, | open the config file |
 | F11 | full screen |
 
@@ -82,7 +84,6 @@ Press Ctrl+, to create and open `terminarus.toml`:
 | macOS | `~/Library/Application Support/terminarus/` |
 
 All options are listed in [`terminarus.example.toml`](terminarus.example.toml).
-Its comments and the configuration error messages are currently in Vietnamese.
 
 ```toml
 theme = "tokyo-night"   # terminarus, catppuccin-mocha, tokyo-night, gruvbox, light
@@ -102,6 +103,35 @@ dim = 0.55
 "ctrl+alt+enter" = "split_right"
 ```
 
+## AI agents
+
+Terminarus can let an AI agent see your panes and work in them: read an error in one pane, run a
+command in another, open a split for its own work, and tell you when it is done. It is **off** by
+default. Turn it on in `terminarus.toml`:
+
+```toml
+[control]
+access = "full"   # or "read" to only list and read panes
+```
+
+Then register the built-in MCP server with your agent. For Claude Code:
+
+```sh
+claude mcp add --scope user terminarus -- "C:\path\to\terminarus.exe" mcp
+```
+
+Tools: `list_panes`, `read_pane`, `run_command`, `send_text`, `send_keys`, `wait_for`,
+`split_pane`, `open_tab`, `close_pane`, `notify`, `keep_awake`.
+
+- A pane the agent just typed into shows an "AI" badge for a few seconds.
+- It can only close panes it opened itself.
+- With `full` access an agent can run any command as you. Keep your agent's permission prompts on.
+- Whatever the agent reads from a pane is sent to its model provider, including anything secret on screen.
+
+The server listens on `127.0.0.1` only and requires a random token stored in your user data folder.
+To talk to it without MCP, send one JSON line `{"token": …, "method": "list", "params": {}}` to the
+port written in `terminarus/control/<pid>.json`.
+
 ### A note for laptops with two GPUs (Windows)
 
 Window transparency does not work on some NVIDIA setups, so by default Terminarus adds a
@@ -111,8 +141,7 @@ chosen one yourself. Set `gpu = "auto"` under `[window]` to disable this.
 
 ## Not there yet
 
-Inline images, Kitty keyboard protocol, remote control,
-clickable links, resizing splits.
+Inline images and the Kitty keyboard protocol.
 
 ## Credits
 
