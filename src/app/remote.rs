@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 use alacritty_terminal::term::TermMode;
 use serde_json::{json, Value};
 use winit::keyboard::{Key, ModifiersState, NamedKey};
+use winit::window::UserAttentionType;
 
 use super::{App, Tab};
 use crate::control::{Request, Server};
@@ -14,6 +15,7 @@ use crate::screen;
 
 /// Nhãn "AI" còn hiện bao lâu sau lần gõ cuối.
 const MARK: Duration = Duration::from_secs(3);
+const NOTICE: Duration = Duration::from_secs(8);
 
 /// Đổi tên phím như "ctrl+c" thành chuỗi byte gửi cho shell.
 fn key_bytes(name: &str, mode: TermMode) -> Option<Vec<u8>> {
@@ -77,7 +79,7 @@ impl App {
     fn answer(&mut self, method: &str, params: &Value) -> Result<Value, String> {
         match self.config.control.access.as_str() {
             "full" => {}
-            "read" if matches!(method, "list" | "read") => {}
+            "read" if matches!(method, "list" | "read" | "notify") => {}
             "read" => return Err("control.access is \"read\": only reading is allowed".into()),
             _ => return Err("control is turned off".into()),
         }
@@ -150,6 +152,14 @@ impl App {
                 let _ = self.proxy.send_event(crate::pane::UserEvent::Term(id, exit));
                 Ok(json!({ "closed": true }))
             }
+            "notify" => {
+                let message = params["message"].as_str().ok_or("message is required")?;
+                self.notify(message.chars().filter(|c| !c.is_control()).take(200).collect());
+                if let Some(g) = &self.gfx {
+                    g.window.request_user_attention(Some(UserAttentionType::Informational));
+                }
+                Ok(json!({ "shown": true }))
+            }
             other => Err(format!("unknown method \"{other}\"")),
         }
     }
@@ -198,14 +208,22 @@ impl App {
         self.dirty = true;
     }
 
+    pub(super) fn notify(&mut self, message: String) {
+        self.notice = Some((message, Instant::now() + NOTICE));
+        self.dirty = true;
+    }
+
     /// Gỡ nhãn và thông báo đã hết hạn; trả về lúc cần thức dậy kế tiếp.
     pub(super) fn expire(&mut self, now: Instant) -> Option<Instant> {
-        let before = self.marks.len();
+        let before = (self.marks.len(), self.notice.is_some());
         self.marks.retain(|_, until| *until > now);
-        if before != self.marks.len() {
+        if self.notice.as_ref().is_some_and(|(_, until)| *until <= now) {
+            self.notice = None;
+        }
+        if before != (self.marks.len(), self.notice.is_some()) {
             self.dirty = true;
         }
-        self.marks.values().copied().min()
+        self.marks.values().copied().chain(self.notice.as_ref().map(|(_, until)| *until)).min()
     }
 }
 

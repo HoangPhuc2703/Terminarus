@@ -109,6 +109,7 @@ pub struct App {
     opened_by_control: HashSet<u64>,
     /// Ô vừa bị chương trình khác gõ vào, và lúc gỡ nhãn.
     marks: HashMap<u64, Instant>,
+    notice: Option<(String, Instant)>,
     divider_click: Instant,
     last_click: (Instant, u8),
     reported_cell: (usize, usize),
@@ -162,6 +163,7 @@ impl App {
             control: None,
             opened_by_control: HashSet::new(),
             marks: HashMap::new(),
+            notice: None,
             divider_click: Instant::now() - BLINK,
             last_click: (Instant::now(), 0),
             reported_cell: (usize::MAX, usize::MAX),
@@ -1013,6 +1015,18 @@ impl App {
             // Lớp phủ nhẹ để thanh tách khỏi nội dung mà vẫn thấy nền mờ.
             renderer.rect(0.0, 0.0, width as f32, bar, theme.bar, 0.25);
             chrome.draw(renderer, fonts, theme, &titles, self.active, pill_x, self.hover, self.focused);
+        }
+
+        if let Some((message, _)) = &self.notice {
+            let (cw, ch) = (fonts.cell_width, fonts.cell_height);
+            let max = ((width as f32 / cw) as usize).saturating_sub(6);
+            // Chữ rộng gấp đôi (CJK) có thể dài hơn khung, chấp nhận.
+            let w = (message.chars().count().min(max) as f32 + 3.0) * cw;
+            let h = (ch * 1.7).round();
+            let (x, y) = (((width as f32 - w) / 2.0).round(), bar + 10.0);
+            renderer.round(x, y, w, h, h / 2.0, 0.0, mix(theme.bg, theme.fg, 0.14), 0.97);
+            renderer.round(x, y, w, h, h / 2.0, 1.0, theme.accent, 0.8);
+            draw_text(renderer, fonts, message, x + cw * 1.5, y + ((h - ch) / 2.0).round(), max, theme.fg, false);
         }
 
         if let Some(error) = &self.error {
