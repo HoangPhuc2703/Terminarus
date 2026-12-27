@@ -19,6 +19,10 @@ but the window has not been tried on real machines yet; reports are welcome.
 - Search through the scrollback
 - Glass title bar with acrylic blur (Windows 11) or background blur (macOS, KDE)
 - Your own background image: press Ctrl+Shift+I, or hold Shift and drop a JPG or PNG on the window
+- Pictures in the terminal (`imgcat photo.png`, iTerm2 inline image protocol)
+- Shell picker, tab renaming and reordering; new tabs and panes open in the current folder
+- Keyboard copy mode, and a drop-down window on a system-wide hotkey (Windows)
+- Shift+Enter for a new line, and the Kitty keyboard protocol for programs that ask for it
 - AI agents can read and drive panes through MCP, off unless you turn it on
 - Programming ligatures (`->`, `=>`, `!=`) with fonts that have them; `ligatures = false` turns them off
 - Five themes, per-colour overrides, user-defined key bindings
@@ -66,6 +70,10 @@ Debian/Ubuntu: `libxkbcommon-dev libwayland-dev libx11-dev libgl1-mesa-dev`.
 | Ctrl+Shift+I | choose a background image |
 | Ctrl+Shift+B | remove background image |
 | Ctrl+Shift+K | keep the computer awake / stop |
+| Ctrl+Shift+L, or right-click "+" | pick a shell for a new tab |
+| Ctrl+Shift+R, or double-click a tab | rename it; drag tabs to reorder |
+| Ctrl+Shift+Space | copy mode: move with arrows or `hjkl w b e 0 $ g G`, select with `v` `V` Ctrl+V, copy with `y`, leave with `q` |
+| Shift+Enter | new line in prompts that support it (PowerShell, Claude Code) |
 | Ctrl+, | open the config file |
 | F11 | full screen |
 
@@ -102,6 +110,17 @@ dim = 0.55
 [keys]
 "ctrl+alt+enter" = "split_right"
 ```
+
+## Windows extras
+
+- `terminarus.exe --register-explorer` adds "Open in Terminarus" to the Explorer context menu
+  (under "Show more options" on Windows 11); `--unregister-explorer` removes it.
+- Set `hotkey` under `[quake]` to drop the window down from the top of the screen.
+
+## Pictures
+
+`imgcat photo.png` (or `imgcat -w 40 photo.jpg`) draws the picture in the terminal. Other tools work if
+they use the iTerm2 protocol; Kitty graphics and Sixel do not pass through the Windows console layer.
 
 ## AI agents
 
@@ -141,7 +160,8 @@ chosen one yourself. Set `gpu = "auto"` under `[window]` to disable this.
 
 ## Not there yet
 
-Inline images and the Kitty keyboard protocol.
+Kitty graphics, Sixel, animated GIFs, a command palette, and the Explorer menu and drop-down hotkey
+on Linux and macOS.
 
 ## Credits
 
