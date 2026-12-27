@@ -13,6 +13,7 @@ mod layout;
 mod links;
 mod pane;
 mod render;
+mod screen;
 mod search;
 mod splash;
 mod view;
