@@ -11,7 +11,7 @@ $name = "terminarus-v$version-windows-x64"
 $out = "dist\$name"
 Remove-Item -Recurse -Force $out -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force $out | Out-Null
-Copy-Item target\release\terminarus.exe, LICENSE, README.md, terminarus.example.toml $out
+Copy-Item target\release\terminarus.exe, target\release\imgcat.exe, LICENSE, README.md, terminarus.example.toml $out
 
 # Licences of the libraries linked into the binary.
 $text = [System.Text.StringBuilder]::new()
