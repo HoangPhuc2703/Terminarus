@@ -1,11 +1,52 @@
 //! Xử lý yêu cầu từ kênh điều khiển, và những dấu hiệu cho người dùng thấy
 //! chương trình khác đang làm gì.
+use std::time::{Duration, Instant};
+
+use alacritty_terminal::term::TermMode;
 use serde_json::{json, Value};
+use winit::keyboard::{Key, ModifiersState, NamedKey};
 
 use super::App;
 use crate::control::{Request, Server};
+use crate::keys;
 use crate::screen;
 
+/// Nhãn "AI" còn hiện bao lâu sau lần gõ cuối.
+const MARK: Duration = Duration::from_secs(3);
+
+/// Đổi tên phím như "ctrl+c" thành chuỗi byte gửi cho shell.
+fn key_bytes(name: &str, mode: TermMode) -> Option<Vec<u8>> {
+    let mut mods = ModifiersState::empty();
+    let mut rest = name;
+    while let Some((head, tail)) = rest.split_once('+').filter(|(_, tail)| !tail.is_empty()) {
+        mods |= match head.to_ascii_lowercase().as_str() {
+            "ctrl" => ModifiersState::CONTROL,
+            "alt" => ModifiersState::ALT,
+            "shift" => ModifiersState::SHIFT,
+            _ => return None,
+        };
+        rest = tail;
+    }
+    use NamedKey::*;
+    let named = [
+        ("enter", Enter), ("tab", Tab), ("escape", Escape), ("esc", Escape), ("space", Space),
+        ("backspace", Backspace), ("delete", Delete), ("insert", Insert),
+        ("up", ArrowUp), ("down", ArrowDown), ("left", ArrowLeft), ("right", ArrowRight),
+        ("home", Home), ("end", End), ("pageup", PageUp), ("pagedown", PageDown),
+        ("f1", F1), ("f2", F2), ("f3", F3), ("f4", F4), ("f5", F5), ("f6", F6),
+        ("f7", F7), ("f8", F8), ("f9", F9), ("f10", F10), ("f11", F11), ("f12", F12),
+    ];
+    let lower = rest.to_ascii_lowercase();
+    if let Some((_, key)) = named.iter().find(|(n, _)| *n == lower) {
+        let key = Key::Named(*key);
+        return keys::encode(&key, &key, None, mods, mode);
+    }
+    if rest.chars().count() != 1 {
+        return None;
+    }
+    let key = Key::Character(rest.into());
+    keys::encode(&key, &key, Some(rest), mods, mode)
+}
 
 impl App {
     /// Mở hoặc đóng kênh điều khiển theo cấu hình.
@@ -46,6 +87,37 @@ impl App {
                 let lines = params["lines"].as_u64().unwrap_or(200).clamp(1, 5000) as usize;
                 Ok(json!({ "text": screen::text(&self.panes[&id].term.lock(), lines) }))
             }
+            "send" => {
+                let id = self.pane_of(params)?;
+                let text = params["text"].as_str().ok_or("text is required")?;
+                let pane = &self.panes[&id];
+                let bracketed = pane.term.lock().mode().contains(TermMode::BRACKETED_PASTE);
+                let mut bytes = if bracketed && text.contains('\n') {
+                    format!("\x1b[200~{}\x1b[201~", text.replace('\x1b', ""))
+                } else {
+                    text.replace("\r\n", "\r").replace('\n', "\r")
+                };
+                if params["enter"].as_bool().unwrap_or(false) {
+                    bytes.push('\r');
+                }
+                pane.write(bytes.into_bytes());
+                self.mark(id);
+                Ok(json!({ "sent": true }))
+            }
+            "keys" => {
+                let id = self.pane_of(params)?;
+                let pane = &self.panes[&id];
+                let mode = *pane.term.lock().mode();
+                let names = params["keys"].as_array().ok_or("keys must be a list")?;
+                let mut bytes = Vec::new();
+                for name in names {
+                    let name = name.as_str().ok_or("keys must be a list of names")?;
+                    bytes.extend(key_bytes(name, mode).ok_or_else(|| format!("unknown key \"{name}\""))?);
+                }
+                pane.write(bytes);
+                self.mark(id);
+                Ok(json!({ "sent": true }))
+            }
             other => Err(format!("unknown method \"{other}\"")),
         }
     }
@@ -81,4 +153,36 @@ impl App {
         json!({ "tabs": tabs })
     }
 
+    fn mark(&mut self, id: u64) {
+        self.marks.insert(id, Instant::now() + MARK);
+        self.dismiss_splash();
+        self.dirty = true;
+    }
+
+    /// Gỡ nhãn và thông báo đã hết hạn; trả về lúc cần thức dậy kế tiếp.
+    pub(super) fn expire(&mut self, now: Instant) -> Option<Instant> {
+        let before = self.marks.len();
+        self.marks.retain(|_, until| *until > now);
+        if before != self.marks.len() {
+            self.dirty = true;
+        }
+        self.marks.values().copied().min()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn named_keys() {
+        let mode = TermMode::empty();
+        assert_eq!(key_bytes("ctrl+c", mode).unwrap(), [3]);
+        assert_eq!(key_bytes("Enter", mode).unwrap(), b"\r");
+        assert_eq!(key_bytes("up", mode).unwrap(), b"\x1b[A");
+        assert_eq!(key_bytes("shift+tab", mode).unwrap(), b"\x1b[Z");
+        assert_eq!(key_bytes("+", mode).unwrap(), b"+");
+        assert!(key_bytes("hyper+x", mode).is_none());
+        assert!(key_bytes("nothing", mode).is_none());
+    }
 }

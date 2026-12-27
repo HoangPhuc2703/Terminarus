@@ -105,6 +105,8 @@ pub struct App {
     /// Hộp thoại chọn ảnh đang mở.
     picking: bool,
     control: Option<Server>,
+    /// Ô vừa bị chương trình khác gõ vào, và lúc gỡ nhãn.
+    marks: HashMap<u64, Instant>,
     divider_click: Instant,
     last_click: (Instant, u8),
     reported_cell: (usize, usize),
@@ -156,6 +158,7 @@ impl App {
             drag: None,
             picking: false,
             control: None,
+            marks: HashMap::new(),
             divider_click: Instant::now() - BLINK,
             last_click: (Instant::now(), 0),
             reported_cell: (usize::MAX, usize::MAX),
@@ -987,6 +990,17 @@ impl App {
             draw_text(renderer, fonts, &link.url, 4.0 + cw, y + ((h - ch) / 2.0).round(), max, theme.fg, false);
         }
 
+        // Nhãn trên ô mà chương trình khác vừa gõ vào.
+        for &(id, r) in &rects {
+            if self.marks.contains_key(&id) {
+                let (cw, ch) = (fonts.cell_width, fonts.cell_height);
+                let (w, h) = (cw * 4.0, (ch * 1.3).round());
+                let (x, y) = (r.x + r.w - w - 6.0, r.y + r.h - h - 6.0);
+                renderer.round(x, y, w, h, h / 2.0, 0.0, theme.accent, 0.92);
+                draw_text(renderer, fonts, "AI", x + cw, y + ((h - ch) / 2.0).round(), 2, theme.bg, true);
+            }
+        }
+
         if let Some(splash) = &self.splash {
             splash.draw(renderer, fonts, theme, content);
             self.animating |= splash.moving();
@@ -1523,6 +1537,10 @@ impl ApplicationHandler<UserEvent> for App {
             } else {
                 sooner(due);
             }
+        }
+
+        if let Some(t) = self.expire(now) {
+            sooner(t);
         }
 
         if self.options.screenshot.is_some() {
