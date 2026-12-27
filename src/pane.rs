@@ -13,6 +13,7 @@ use alacritty_terminal::vte::ansi::{CursorShape, CursorStyle};
 use winit::event_loop::EventLoopProxy;
 
 use crate::config::Config;
+use crate::control::{endpoint_path, ENV_CONTROL, ENV_PANE};
 
 pub enum UserEvent {
     Term(u64, Event),
@@ -120,7 +121,12 @@ impl Pane {
             },
             working_directory: if dir.is_empty() { dirs::home_dir() } else { Some(dir.into()) },
             drain_on_exit: false,
-            env: [("TERM_PROGRAM".to_string(), "terminarus".to_string())].into(),
+            env: [
+                ("TERM_PROGRAM".to_string(), "terminarus".to_string()),
+                (ENV_PANE.to_string(), id.to_string()),
+                (ENV_CONTROL.to_string(), endpoint_path(std::process::id()).to_string_lossy().into_owned()),
+            ]
+            .into(),
             #[cfg(windows)]
             escape_args: true,
         };
