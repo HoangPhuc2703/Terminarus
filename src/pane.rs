@@ -19,6 +19,8 @@ pub enum UserEvent {
     ConfigChanged,
     /// Hộp thoại chọn ảnh vừa đóng.
     PicturePicked(Result<Option<std::path::PathBuf>, String>),
+    /// Yêu cầu từ kênh điều khiển.
+    Control(crate::control::Request),
 }
 
 #[derive(Clone)]

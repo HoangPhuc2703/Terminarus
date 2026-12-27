@@ -1,4 +1,6 @@
 //! Cửa sổ, sự kiện và điều phối các tab.
+mod remote;
+
 use std::collections::HashMap;
 use std::num::NonZeroU32;
 use std::path::PathBuf;
@@ -28,6 +30,7 @@ use winit::window::{CursorIcon, Fullscreen, ResizeDirection, Window, WindowId};
 use crate::background;
 use crate::chrome::{short_title, Bar, Hit};
 use crate::config::{BackgroundConfig, Config, Theme, SAMPLE};
+use crate::control::Server;
 use crate::font::Fonts;
 use crate::keys::{self, Action, Keymap};
 use crate::layout::{Divider, Node, Rect};
@@ -101,6 +104,7 @@ pub struct App {
     drag: Option<Drag>,
     /// Hộp thoại chọn ảnh đang mở.
     picking: bool,
+    control: Option<Server>,
     divider_click: Instant,
     last_click: (Instant, u8),
     reported_cell: (usize, usize),
@@ -151,6 +155,7 @@ impl App {
             link: None,
             drag: None,
             picking: false,
+            control: None,
             divider_click: Instant::now() - BLINK,
             last_click: (Instant::now(), 0),
             reported_cell: (usize::MAX, usize::MAX),
@@ -263,6 +268,7 @@ impl App {
             self.rebuild_fonts();
         }
         self.apply_background();
+        self.apply_control();
         self.new_tab();
         if self.tabs.is_empty() {
             return Err(self.error.clone().unwrap_or_else(|| "could not start the shell".into()));
@@ -862,6 +868,7 @@ impl App {
                 }
                 self.rebuild_fonts();
                 self.apply_background();
+                self.apply_control();
             }
             Err(e) => self.error = Some(format!("Config error, keeping the previous config: {e}")),
         }
@@ -1383,6 +1390,7 @@ impl ApplicationHandler<UserEvent> for App {
             UserEvent::Term(id, event) => self.term_event(el, id, event),
             UserEvent::ConfigChanged => self.reload(),
             UserEvent::PicturePicked(result) => self.picture_picked(result),
+            UserEvent::Control(request) => self.control_request(request),
         }
     }
 
