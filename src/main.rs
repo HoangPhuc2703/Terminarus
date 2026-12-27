@@ -13,6 +13,7 @@ mod gpu;
 mod keys;
 mod layout;
 mod links;
+mod mcp;
 mod pane;
 mod render;
 mod screen;
@@ -25,7 +26,7 @@ use std::time::Duration;
 
 use winit::event_loop::EventLoop;
 
-const HELP: &str = "terminarus [--config FILE] [--send LINE]... [--screenshot FILE.bmp [--after MS]]";
+const HELP: &str = "terminarus mcp | terminarus [--config FILE] [--send LINE]... [--screenshot FILE.bmp [--after MS]]";
 
 fn options() -> Result<app::Options, String> {
     let mut o = app::Options {
@@ -67,6 +68,10 @@ fn watch(path: PathBuf, proxy: winit::event_loop::EventLoopProxy<pane::UserEvent
 }
 
 fn run() -> Result<(), String> {
+    // Máy chủ MCP chạy không cửa sổ.
+    if std::env::args().nth(1).as_deref() == Some("mcp") {
+        return mcp::run();
+    }
     let options = options()?;
     alacritty_terminal::tty::setup_env();
     // SAFETY: chưa có luồng nào khác đọc biến môi trường.
