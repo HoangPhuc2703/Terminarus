@@ -32,6 +32,7 @@ use winit::window::WindowAttributes;
 use winit::window::{CursorIcon, Fullscreen, ResizeDirection, Window, WindowId};
 
 use crate::awake::Awake;
+use crate::trail::{self, Trail};
 use crate::background;
 use crate::chrome::{short_title, Bar, Hit};
 use crate::config::{BackgroundConfig, Config, Theme, SAMPLE};
@@ -130,6 +131,7 @@ pub struct App {
     /// Hộp thoại hỏi đóng đang mở.
     confirm: Option<confirm::Confirm>,
     awake: Option<Awake>,
+    trail: Option<Trail>,
     menu: Option<menu::Menu>,
     /// Tab đang đổi tên và chữ đã gõ.
     renaming: Option<(usize, String)>,
@@ -196,6 +198,7 @@ impl App {
             notice: None,
             confirm: None,
             awake: None,
+            trail: None,
             menu: None,
             renaming: None,
             hotkey: None,
@@ -1026,6 +1029,18 @@ impl App {
                 self.animating |=
                     draw_pane(renderer, fonts, theme, pane, rect, padding, focused, self.blink_on, smooth, marks, link, id);
             }
+        }
+
+        let head = focus.and_then(|id| self.panes.get(&id)).and_then(|p| p.cursor_box);
+        match head.filter(|_| self.config.cursor.trail) {
+            Some(head) => {
+                let trail = self.trail.get_or_insert_with(|| Trail::new(head));
+                if let Some(tail) = trail.follow(head, fonts.cell_width * 1.5) {
+                    renderer.polygon(&trail::outline(tail, head), theme.cursor, 0.6);
+                    self.animating = true;
+                }
+            }
+            None => self.trail = None,
         }
 
         // Đường phân ô, và vạch màu trên ô đang chọn khi có nhiều ô.

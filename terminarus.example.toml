@@ -41,6 +41,7 @@ height = 0.5       # share of the screen height, 0.2 - 1
 shape = "block"    # block | beam | underline
 blink = false
 smooth = true      # the cursor glides between cells
+trail = true       # a fading streak follows long cursor jumps
 
 [scrollback]
 lines = 5000       # more lines use more memory

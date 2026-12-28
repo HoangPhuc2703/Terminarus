@@ -124,11 +124,13 @@ pub struct CursorConfig {
     pub blink: bool,
     /// Con trỏ trượt mượt giữa các vị trí.
     pub smooth: bool,
+    /// Vệt đuổi theo khi con trỏ nhảy xa.
+    pub trail: bool,
 }
 
 impl Default for CursorConfig {
     fn default() -> Self {
-        Self { shape: "block".into(), blink: false, smooth: true }
+        Self { shape: "block".into(), blink: false, smooth: true, trail: true }
     }
 }
 
