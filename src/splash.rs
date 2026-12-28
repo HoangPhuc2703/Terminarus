@@ -155,6 +155,8 @@ impl Splash {
                 }
             }
         }
+        let white = Rgb { r: 255, g: 255, b: 255 };
+        let shine = (unit * 0.16).round().max(1.0);
         for &(seed, delay, k, eased, x, y, color) in &pieces {
             if k >= 1.0 {
                 r.rect(x, y, bw, bh, color, 1.0);
@@ -164,6 +166,13 @@ impl Splash {
                 r.text_cell(fonts, glyph, true, false, x.round(), y.round(), 1.0, mix(theme.muted, color, eased));
             }
         }
+        // Viền sáng ở cạnh trên của nét.
+        for &(_, _, k, _, x, y, color) in &pieces {
+            if k >= 1.0 && pieces.iter().all(|p| (p.4 - x).abs() > 0.5 || (p.5 - (y - unit)).abs() > 0.5) {
+                r.rect(x, y, bw, shine, mix(color, white, 0.45), 1.0);
+            }
+        }
+
         // Bảng thông tin được "gõ" ra sau khi chữ đã ghép.
         let mut budget = ((t - 0.95).max(0.0) * 420.0) as usize;
         let key_width = self.info.iter().map(|(k, _)| k.chars().count()).max().unwrap_or(0) + 2;
