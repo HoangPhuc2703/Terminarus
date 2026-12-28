@@ -128,10 +128,27 @@ impl Splash {
             })
             .collect();
 
+        // Bóng đổ: mờ ở xa, rồi khối nổi sát chữ.
+        let black = Rgb { r: 0, g: 0, b: 0 };
+        let side = mix(deep, theme.bg, 0.55);
+        for &(_, _, k, _, x, y, _) in &pieces {
+            if k >= 1.0 {
+                for step in [1.25, 1.0, 0.75] {
+                    let o = (unit * step).round();
+                    r.round(x + o, y + o, bw, bh, unit * 0.4, 0.0, black, 0.16);
+                }
+            }
+        }
+        for step in [0.45, 0.3, 0.15] {
+            let o = (unit * step).round();
+            for &(_, _, k, _, x, y, _) in &pieces {
+                if k >= 1.0 {
+                    r.rect(x + o, y + o, bw, bh, side, 1.0);
+                }
+            }
+        }
         for &(seed, delay, k, eased, x, y, color) in &pieces {
             if k >= 1.0 {
-                let o = (unit * 0.3).round();
-                r.round(x + o, y + o, bw, bh, 1.0, 1.0, deep, 0.6);
                 r.rect(x, y, bw, bh, color, 1.0);
             } else if t >= delay * 0.3 {
                 // Đang bay: là một ký tự đổi liên tục.
