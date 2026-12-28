@@ -316,6 +316,17 @@ impl Renderer {
         }
     }
 
+    /// Đa giác lồi, mỗi đỉnh (x, y, độ đậm).
+    pub fn polygon(&mut self, points: &[(f32, f32, f32)], color: Rgb, alpha: f32) {
+        for i in 1..points.len().saturating_sub(1) {
+            for (x, y, weight) in [points[0], points[i], points[i + 1]] {
+                let c = premultiplied(color, alpha * weight).map(|c| c * self.fade);
+                self.vertices.extend_from_slice(&[x, y, 0.0, 0.0, c[0], c[1], c[2], c[3], 0.0]);
+                self.vertices.extend_from_slice(&[0.0; 4]);
+            }
+        }
+    }
+
     pub fn rect(&mut self, x: f32, y: f32, w: f32, h: f32, color: Rgb, alpha: f32) {
         self.quad(x, y, w, h, [0.0; 4], premultiplied(color, alpha), 0.0);
     }
