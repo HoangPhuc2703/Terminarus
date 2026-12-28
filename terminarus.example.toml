@@ -87,6 +87,6 @@ access = "off"     # off | read | full
 # copy_or_interrupt, font_bigger, font_smaller, font_reset, scroll_page_up,
 # scroll_page_down, scroll_top, scroll_bottom, fullscreen, open_config,
 # choose_background, clear_background, keep_awake, profile_menu, rename_tab,
-# copy_mode
+# copy_mode, prev_prompt, next_prompt, copy_output
 [keys]
 # "ctrl+alt+enter" = "split_right"

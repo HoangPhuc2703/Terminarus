@@ -34,6 +34,9 @@ pub enum Action {
     ProfileMenu,
     RenameTab,
     CopyMode,
+    PrevPrompt,
+    NextPrompt,
+    CopyOutput,
 }
 
 fn action(name: &str) -> Result<Option<Action>, String> {
@@ -67,6 +70,9 @@ fn action(name: &str) -> Result<Option<Action>, String> {
         "profile_menu" => ProfileMenu,
         "rename_tab" => RenameTab,
         "copy_mode" => CopyMode,
+        "prev_prompt" => PrevPrompt,
+        "next_prompt" => NextPrompt,
+        "copy_output" => CopyOutput,
         _ => match name.strip_prefix("tab_").and_then(|n| n.parse::<usize>().ok()) {
             Some(n @ 1..=9) => Tab(n - 1),
             _ => return Err(format!("unknown action \"{name}\"")),
@@ -158,6 +164,9 @@ impl Keymap {
             ("ctrl+shift+l", "profile_menu"),
             ("ctrl+shift+r", "rename_tab"),
             ("ctrl+shift+space", "copy_mode"),
+            ("ctrl+shift+up", "prev_prompt"),
+            ("ctrl+shift+down", "next_prompt"),
+            ("ctrl+shift+g", "copy_output"),
         ];
         if cfg!(windows) {
             defaults.extend([("ctrl+v", "paste"), ("ctrl+c", "copy_or_interrupt")]);

@@ -32,8 +32,8 @@ use winit::window::WindowAttributes;
 use winit::window::{CursorIcon, Fullscreen, ResizeDirection, Window, WindowId};
 
 use crate::awake::Awake;
-use crate::prompt;
 use crate::trail::{self, Trail};
+use crate::prompt;
 use crate::background;
 use crate::chrome::{short_title, Bar, Hit};
 use crate::config::{BackgroundConfig, Config, Theme, SAMPLE};
@@ -689,6 +689,19 @@ impl App {
             Action::OpenConfig => self.open_config(),
             Action::ClearBackground => self.choose_background(None),
             Action::ChooseBackground => self.pick_background(),
+            Action::PrevPrompt | Action::NextPrompt => {
+                let back = action == Action::PrevPrompt;
+                let lines = self.focused_pane().and_then(|p| prompt::jump(&p.term.lock(), back));
+                if let Some(lines) = lines {
+                    self.scroll(Scroll::Delta(lines));
+                }
+            }
+            Action::CopyOutput => {
+                let text = self.focused_pane().and_then(|p| prompt::last_output(&p.term.lock()));
+                if let (Some(text), Some(clipboard)) = (text, self.clipboard()) {
+                    let _ = clipboard.set_text(text);
+                }
+            }
             Action::KeepAwake => {
                 let on = self.awake.is_none();
                 let vi = self.config.window.language == "vi";
