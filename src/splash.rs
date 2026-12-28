@@ -128,6 +128,14 @@ impl Splash {
             })
             .collect();
 
+        // Quầng sáng: nhiều lớp rất mờ, loang dần ra ngoài.
+        for &(_, _, k, _, x, y, color) in &pieces {
+            let strength = k.powi(4);
+            for (spread, alpha) in [(1.6, 0.012), (1.0, 0.018), (0.55, 0.028), (0.25, 0.045)] {
+                let e = (unit * spread).round();
+                r.round(x - e, y - e, bw + 2.0 * e, bh + 2.0 * e, e + 2.0, 0.0, color, alpha * strength);
+            }
+        }
         // Bóng đổ: mờ ở xa, rồi khối nổi sát chữ.
         let black = Rgb { r: 0, g: 0, b: 0 };
         let side = mix(deep, theme.bg, 0.55);
