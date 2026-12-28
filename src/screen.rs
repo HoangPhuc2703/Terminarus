@@ -13,6 +13,12 @@ pub fn text<T>(term: &Term<T>, lines: usize) -> String {
     let top = term.topmost_line().0;
     let Some(last) = (top..=bottom).rev().find(|&l| !blank(l)) else { return String::new() };
     let first = top.max(last.saturating_sub(lines.min(i32::MAX as usize) as i32 - 1));
+    range(term, first, last)
+}
+
+/// Chữ từ dòng `first` tới hết dòng `last`.
+pub fn range<T>(term: &Term<T>, first: i32, last: i32) -> String {
+    let grid = term.grid();
     let mut out = String::new();
     for l in first..=last {
         let row = &grid[Line(l)];
