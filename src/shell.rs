@@ -258,10 +258,10 @@ pub fn environment(program: &str) -> Vec<(String, String)> {
         .map(|n| n.to_string_lossy().to_ascii_lowercase())
         .unwrap_or_default();
     match name.as_str() {
-        "cmd" => vec![("PROMPT".into(), r"$E]9;9;$P$E\$P$G".into())],
+        "cmd" => vec![("PROMPT".into(), r"$E]9;9;$P$E\$P$G$E]133;B$E\".into())],
         // File rc của người dùng vẫn có thể ghi đè.
         "bash" if cfg!(windows) => {
-            vec![("PROMPT_COMMAND".into(), r#"printf '\033]9;9;%s\007' "$(cygpath -w "$PWD")""#.into())]
+            vec![("PROMPT_COMMAND".into(), r#"printf '\033]9;9;%s\007' "$(cygpath -w "$PWD")"; case $PS1 in *'133;B'*) ;; *) PS1="$PS1"'\[\e]133;B\a\]';; esac"#.into())]
         }
         _ => Vec::new(),
     }
