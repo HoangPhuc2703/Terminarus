@@ -110,27 +110,35 @@ impl Splash {
         let y0 = (area.y + ((area.h - block) / 2.0).max(ch * 0.5)).round();
 
         let deep = mix(theme.accent, theme.ansi[1], 0.55);
-        for (i, (col, row)) in pixels().into_iter().enumerate() {
-            let seed = i as u32 * 4;
-            let delay = col as f32 / word_width * 0.45 + noise(seed) * 0.2;
-            let k = ((t - delay) / 0.65).clamp(0.0, 1.0);
-            let eased = 1.0 - (1.0 - k).powi(3);
-            let target = (x0 + col as f32 * unit, y0 + row as f32 * unit);
-            let start = (area.x + noise(seed + 1) * area.w, area.y + noise(seed + 2) * area.h);
-            let (x, y) = (start.0 + (target.0 - start.0) * eased, start.1 + (target.1 - start.1) * eased);
-            let color: Rgb = mix(theme.accent, deep, row as f32 / 6.0);
+        // Nét chữ dày hơn ô lưới.
+        let (bw, bh) = ((unit * 1.35).round(), (unit * 1.12).round());
+        let pieces: Vec<_> = pixels()
+            .into_iter()
+            .enumerate()
+            .map(|(i, (col, row))| {
+                let seed = i as u32 * 4;
+                let delay = col as f32 / word_width * 0.45 + noise(seed) * 0.2;
+                let k = ((t - delay) / 0.65).clamp(0.0, 1.0);
+                let eased = 1.0 - (1.0 - k).powi(3);
+                let target = (x0 + col as f32 * unit, y0 + row as f32 * unit);
+                let start = (area.x + noise(seed + 1) * area.w, area.y + noise(seed + 2) * area.h);
+                let (x, y) = (start.0 + (target.0 - start.0) * eased, start.1 + (target.1 - start.1) * eased);
+                let color: Rgb = mix(theme.accent, deep, row as f32 / 6.0);
+                (seed, delay, k, eased, x, y, color)
+            })
+            .collect();
+
+        for &(seed, delay, k, eased, x, y, color) in &pieces {
             if k >= 1.0 {
-                // Bóng viền lệch xuống phải, rồi tới khối chữ.
                 let o = (unit * 0.3).round();
-                r.round(x + o, y + o, unit, unit, 1.0, 1.0, deep, 0.6);
-                r.rect(x, y, unit, unit, color, 1.0);
+                r.round(x + o, y + o, bw, bh, 1.0, 1.0, deep, 0.6);
+                r.rect(x, y, bw, bh, color, 1.0);
             } else if t >= delay * 0.3 {
                 // Đang bay: là một ký tự đổi liên tục.
                 let glyph = (33 + (noise(seed + (t * 16.0) as u32 * 97) * 93.0) as u8) as char;
                 r.text_cell(fonts, glyph, true, false, x.round(), y.round(), 1.0, mix(theme.muted, color, eased));
             }
         }
-
         // Bảng thông tin được "gõ" ra sau khi chữ đã ghép.
         let mut budget = ((t - 0.95).max(0.0) * 420.0) as usize;
         let key_width = self.info.iter().map(|(k, _)| k.chars().count()).max().unwrap_or(0) + 2;
