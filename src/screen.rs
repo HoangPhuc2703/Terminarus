@@ -28,7 +28,7 @@ pub fn range<T>(term: &Term<T>, first: i32, last: i32) -> String {
                 continue;
             }
             out.push(if cell.c == '\t' { ' ' } else { cell.c });
-            out.extend(cell.zerowidth().into_iter().flatten());
+            out.extend(cell.zerowidth().into_iter().flatten().filter(|&&z| !crate::prompt::is_marker(z)));
         }
         if !row[term.last_column()].flags.contains(Flags::WRAPLINE) {
             out.truncate(out.trim_end_matches(' ').len());

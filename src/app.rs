@@ -32,6 +32,7 @@ use winit::window::WindowAttributes;
 use winit::window::{CursorIcon, Fullscreen, ResizeDirection, Window, WindowId};
 
 use crate::awake::Awake;
+use crate::prompt;
 use crate::trail::{self, Trail};
 use crate::background;
 use crate::chrome::{short_title, Bar, Hit};
@@ -554,7 +555,7 @@ impl App {
     }
 
     fn selection_text(&self) -> Option<String> {
-        self.focused_pane()?.term.lock().selection_to_string().filter(|s| !s.is_empty())
+        self.focused_pane()?.term.lock().selection_to_string().map(prompt::strip).filter(|s| !s.is_empty())
     }
 
     fn copy(&mut self) -> bool {

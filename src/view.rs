@@ -194,7 +194,7 @@ pub fn draw_pane(
         if !drawn {
             renderer.text_cell(fonts, c, bold, italic, x, y, wide, fg);
         }
-        for z in zerowidth.into_iter().flatten() {
+        for z in zerowidth.into_iter().flatten().filter(|&z| !crate::prompt::is_marker(z)) {
             renderer.text_cell(fonts, z, bold, italic, x, y, wide, fg);
         }
         if flags.intersects(Flags::ALL_UNDERLINES) || link.is_some_and(|l| l.contains(&point)) {

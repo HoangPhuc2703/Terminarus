@@ -8,6 +8,7 @@ use alacritty_terminal::tty::{ChildEvent, EventedPty, EventedReadWrite, Pty};
 use polling::{Event, PollMode, Poller};
 
 use crate::picture;
+use crate::prompt;
 
 /// Chuỗi OSC dài hơn mức này thì bỏ qua; riêng ảnh được dài hơn.
 const LONGEST: usize = 4096;
@@ -19,6 +20,8 @@ pub enum Found<'a> {
     Directory(PathBuf),
     /// Nội dung sau "1337;File=", và vị trí ngay sau chuỗi trong đoạn đang đọc.
     Picture(&'a [u8], usize),
+    /// Prompt vừa in xong (OSC 133;B): số dòng của nó, và vị trí ngay sau chuỗi.
+    Prompt(usize, usize),
 }
 
 /// Đọc lén dữ liệu shell in ra: chuỗi báo thư mục (OSC 7, OSC 9;9) và ảnh.
@@ -42,6 +45,9 @@ impl Scanner {
             if b == 0x07 || (after_escape && b == b'\\') {
                 if let Some(payload) = osc.strip_prefix(PICTURE) {
                     found(Found::Picture(payload, i + 1));
+                } else if let Some(rest) = osc.strip_prefix(b"133;B") {
+                    let height = std::str::from_utf8(rest).ok().and_then(|r| r.strip_prefix(';')?.parse().ok());
+                    found(Found::Prompt(height.unwrap_or(1), i + 1));
                 } else if let Some(path) = directory(osc) {
                     found(Found::Directory(path));
                 }
@@ -150,6 +156,7 @@ impl Read for Tap {
                     inserts.push((end, picture::marker(id)));
                 }
             }
+            Found::Prompt(height, end) => inserts.push((end, prompt::marker(height).to_string())),
         });
         if inserts.is_empty() {
             return Ok(n);
