@@ -21,6 +21,7 @@ but the window has not been tried on real machines yet; reports are welcome.
 - Your own background image: press Ctrl+Shift+I, or hold Shift and drop a JPG or PNG on the window
 - Pictures in the terminal (`imgcat photo.png`, iTerm2 inline image protocol)
 - Shell picker, tab renaming and reordering; new tabs and panes open in the current folder
+- Jump between prompts and copy the last command's output; a cursor trail
 - Keyboard copy mode, and a drop-down window on a system-wide hotkey (Windows)
 - Shift+Enter for a new line, and the Kitty keyboard protocol for programs that ask for it
 - AI agents can read and drive panes through MCP, off unless you turn it on
@@ -69,6 +70,8 @@ Debian/Ubuntu: `libxkbcommon-dev libwayland-dev libx11-dev libgl1-mesa-dev`.
 | Shift+PageUp / PageDown | scroll history |
 | Ctrl+Shift+I | choose a background image |
 | Ctrl+Shift+B | remove background image |
+| Ctrl+Shift+Up / Down | previous / next prompt |
+| Ctrl+Shift+G | copy the last command's output |
 | Ctrl+Shift+K | keep the computer awake / stop |
 | Ctrl+Shift+L, or right-click "+" | pick a shell for a new tab |
 | Ctrl+Shift+R, or double-click a tab | rename it; drag tabs to reorder |
