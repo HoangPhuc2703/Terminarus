@@ -98,6 +98,12 @@ pub fn draw_pane(
     }
     pane.cursor_at = Some(at);
     let show = cursor_visible && (blink_on || !blinking || !focused);
+    let beam = (ch / 16.0).round().max(1.0) * 2.0;
+    pane.cursor_box = cursor_visible.then(|| match cursor.shape {
+        CursorShape::Beam => [at.0, at.1, beam, ch],
+        CursorShape::Underline => [at.0, at.1 + ch - beam, cw, beam],
+        _ => [at.0, at.1, cw, ch],
+    });
 
     let mut cells = Vec::with_capacity(pane.size.cols * pane.size.rows);
     for item in content.display_iter {

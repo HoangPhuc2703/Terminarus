@@ -93,6 +93,8 @@ pub struct Pane {
     pub size: Size,
     /// Vị trí con trỏ đang hiển thị (pixel), dùng cho hiệu ứng trượt.
     pub cursor_at: Option<(f32, f32)>,
+    /// Hình con trỏ đang thấy (x, y, rộng, cao), để kéo vệt theo.
+    pub cursor_box: Option<[f32; 4]>,
     sender: EventLoopSender,
 }
 
@@ -175,7 +177,7 @@ impl Pane {
         let event_loop = EventLoop::new(term.clone(), listener, pty, false, false)?;
         let sender = event_loop.channel();
         let _ = event_loop.spawn();
-        Ok(Self { term, pending, title: String::new(), pictures, directory, shell_pid, profile, size, cursor_at: None, sender })
+        Ok(Self { term, pending, title: String::new(), pictures, directory, shell_pid, profile, size, cursor_at: None, cursor_box: None, sender })
     }
 
     /// Thư mục để tab hoặc ô mới mở theo.
