@@ -3,6 +3,7 @@ use std::time::{Duration, Instant};
 
 use winit::event_loop::ActiveEventLoop;
 use winit::keyboard::{Key, NamedKey};
+use winit::window::CursorIcon;
 
 use super::{App, Closing};
 use crate::chrome::Hit;
@@ -191,7 +192,11 @@ impl App {
     pub(super) fn menu_hover(&mut self) {
         let window = self.window_size();
         let (Some(menu), Some(fonts)) = (&mut self.menu, &self.fonts) else { return };
-        if let Some(i) = menu.item_at(fonts.cell_width, fonts.cell_height, window, self.mouse) {
+        let item = menu.item_at(fonts.cell_width, fonts.cell_height, window, self.mouse);
+        if let Some(g) = &self.gfx {
+            g.window.set_cursor(if item.is_some() { CursorIcon::Pointer } else { CursorIcon::Default });
+        }
+        if let Some(i) = item {
             if i != menu.selected {
                 menu.selected = i;
                 self.dirty = true;
