@@ -1640,6 +1640,9 @@ impl ApplicationHandler<UserEvent> for App {
             }
             WindowEvent::CursorMoved { position, .. } => {
                 self.mouse = (position.x as f32, position.y as f32);
+                if self.confirm_hover() {
+                    return;
+                }
                 if self.menu.is_some() {
                     self.menu_hover();
                     return;

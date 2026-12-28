@@ -1,6 +1,7 @@
 //! Hộp thoại hỏi lại trước khi đóng.
 use winit::event_loop::ActiveEventLoop;
 use winit::keyboard::{Key, NamedKey};
+use winit::window::CursorIcon;
 
 use super::{App, Closing};
 use crate::config::Theme;
@@ -92,6 +93,8 @@ impl App {
             if ok {
                 self.close_now(el, c.target);
             }
+            // Trả con trỏ về đúng hình của chỗ đang trỏ.
+            self.hover();
         }
     }
 
@@ -108,6 +111,21 @@ impl App {
             _ => {}
         }
         self.dirty = true;
+        true
+    }
+
+    /// Rê chuột khi hộp thoại đang mở: bàn tay trên hai nút, mũi tên ở chỗ khác.
+    pub(super) fn confirm_hover(&mut self) -> bool {
+        if self.confirm.is_none() {
+            return false;
+        }
+        if let (Some(fonts), Some(g)) = (&self.fonts, &self.gfx) {
+            let (w, h) = self.window_size();
+            let [_, cancel, ok] = frames((w as f32, h as f32), fonts.cell_width, fonts.cell_height);
+            let (x, y) = self.mouse;
+            let over = cancel.contains(x, y) || ok.contains(x, y);
+            g.window.set_cursor(if over { CursorIcon::Pointer } else { CursorIcon::Default });
+        }
         true
     }
 
