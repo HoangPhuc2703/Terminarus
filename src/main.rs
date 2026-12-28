@@ -24,6 +24,7 @@ mod screen;
 mod search;
 mod shell;
 mod splash;
+mod trail;
 mod view;
 
 use std::path::PathBuf;
