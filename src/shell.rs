@@ -232,7 +232,9 @@ function global:prompt { $ok = $?; \
 $at = $executionContext.SessionState.Path.CurrentLocation; \
 if ($at.Provider.Name -eq 'FileSystem') { [Console]::Write([string][char]27 + ']9;9;' + $at.ProviderPath + [char]7) }; \
 if (-not $ok) { Write-Error 'terminarus' -ErrorAction Ignore }; \
-& $global:__terminarus_prompt }";
+$p = -join (& $global:__terminarus_prompt); \
+if (-not $p) { $p = 'PS> ' }; \
+$p + [char]27 + ']133;B;' + $p.Split([char]10).Count + [char]7 }";
 
 /// Tham số thêm khi mở PowerShell mà người dùng không đưa tham số riêng.
 pub fn integration(program: &str, args: &[String]) -> Vec<String> {
