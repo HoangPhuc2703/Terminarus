@@ -18,6 +18,7 @@ mod mcp;
 mod pane;
 mod picture;
 mod profiles;
+mod prompt;
 mod quake;
 mod render;
 mod screen;
