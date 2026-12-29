@@ -106,13 +106,15 @@ pub struct WindowConfig {
     pub splash: bool,
     /// Hỏi lại trước khi đóng ô, tab hoặc cửa sổ.
     pub confirm_close: bool,
+    /// Mở lại tab, khung và thư mục của lần trước.
+    pub restore_session: bool,
     /// Ngôn ngữ màn chào: "en" | "vi".
     pub language: String,
 }
 
 impl Default for WindowConfig {
     fn default() -> Self {
-        Self { columns: 110, rows: 30, padding: 12.0, opacity: 0.78, blur: true, titlebar: "glass".into(), gpu: "low-power".into(), splash: true, confirm_close: true, language: "en".into() }
+        Self { columns: 110, rows: 30, padding: 12.0, opacity: 0.78, blur: true, titlebar: "glass".into(), gpu: "low-power".into(), splash: true, confirm_close: true, restore_session: true, language: "en".into() }
     }
 }
 

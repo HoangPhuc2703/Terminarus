@@ -4,6 +4,7 @@ mod copy_mode;
 mod dropdown;
 mod menu;
 mod remote;
+mod restore;
 mod windows;
 
 use std::collections::{HashMap, HashSet};
@@ -35,6 +36,7 @@ use winit::window::{CursorIcon, Fullscreen, ResizeDirection, Window, WindowId};
 use crate::awake::Awake;
 use crate::trail::{self, Trail};
 use crate::prompt;
+use crate::session;
 use crate::background;
 use crate::chrome::{short_title, Bar, Hit};
 use crate::config::{BackgroundConfig, Config, Theme, SAMPLE};
@@ -186,6 +188,8 @@ pub struct App {
     /// Cửa sổ đang xử lý; các cửa sổ khác nằm trong `others`.
     win: Win,
     others: Vec<Win>,
+    store: Option<session::Store>,
+    save_at: Instant,
     config: Config,
     theme: Theme,
     keymap: Keymap,
@@ -224,6 +228,8 @@ impl App {
             proxy,
             win: Win::new(),
             others: Vec::new(),
+            store: None,
+            save_at: Instant::now() + BLINK,
             config,
             theme,
             keymap,
@@ -351,7 +357,15 @@ impl App {
         self.build_window(el)?;
         self.apply_control();
         self.apply_quake();
-        self.new_tab();
+        // Mở kèm thư mục hay lệnh cụ thể thì không đụng tới phiên đã lưu.
+        let plain = self.options.cwd.is_none() && self.options.send.is_empty() && self.options.screenshot.is_none();
+        if plain || std::env::var_os("TERMINARUS_SESSION").is_some() {
+            self.store = session::Store::default_path().and_then(session::Store::open);
+        }
+        self.restore_session(el);
+        if self.win.tabs.is_empty() {
+            self.new_tab();
+        }
         if self.win.tabs.is_empty() {
             return Err(self.error.clone().unwrap_or_else(|| "could not start the shell".into()));
         }
@@ -1638,6 +1652,11 @@ impl ApplicationHandler<UserEvent> for App {
         }
     }
 
+    fn exiting(&mut self, _: &ActiveEventLoop) {
+        // Gõ `exit` ở ô cuối thì lần sau mở trống.
+        self.save_session();
+    }
+
     fn window_event(&mut self, el: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
         if !self.switch_to_window(id) {
             return;
@@ -1833,6 +1852,7 @@ impl ApplicationHandler<UserEvent> for App {
                 }
             }
         });
+        self.save_session_now_and_then();
         el.set_control_flow(wake.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
     }
 }

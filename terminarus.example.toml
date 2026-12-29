@@ -19,6 +19,7 @@ line_height = 1.1
 ligatures = true   # join -> => != >= when the font can (Cascadia Code, Fira Code, JetBrains Mono)
 
 [window]
+restore_session = true # reopen the last tabs, panes and folders
 columns = 110
 rows = 30
 padding = 12.0
