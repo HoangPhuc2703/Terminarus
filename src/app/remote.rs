@@ -187,9 +187,9 @@ impl App {
     }
 
     fn list(&self) -> Value {
-        let tabs: Vec<Value> = self
-            .win.tabs
-            .iter()
+        let tabs: Vec<Value> = std::iter::once(&self.win)
+            .chain(&self.others)
+            .flat_map(|w| &w.tabs)
             .enumerate()
             .map(|(i, tab)| {
                 let panes: Vec<Value> = tab
