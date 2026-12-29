@@ -1647,6 +1647,7 @@ impl ApplicationHandler<UserEvent> for App {
                     p.directory = Some(path);
                 }
             }
+            UserEvent::Prompt(_) => {}
             UserEvent::Summon => self.summon(),
             UserEvent::Control(request) => self.control_request(request),
         }

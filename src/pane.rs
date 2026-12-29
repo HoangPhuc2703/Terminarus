@@ -28,6 +28,8 @@ pub enum UserEvent {
     Summon,
     /// Shell trong ô báo thư mục đang đứng.
     Directory(u64, PathBuf),
+    /// Shell trong ô vừa in prompt.
+    Prompt(u64),
     /// Yêu cầu từ kênh điều khiển.
     Control(crate::control::Request),
 }
@@ -171,8 +173,11 @@ impl Pane {
         let pty = tty::new(&options, size.into(), id)?;
         let shell_pid = shell::pid(&pty);
         let pictures = picture::Store::default();
-        let pty = Tap::new(pty, pictures.clone(), move |path| {
-            let _ = report.send_event(UserEvent::Directory(id, path));
+        let pty = Tap::new(pty, pictures.clone(), move |found| {
+            let _ = report.send_event(match found {
+                shell::Report::Directory(path) => UserEvent::Directory(id, path),
+                shell::Report::Prompt => UserEvent::Prompt(id),
+            });
         });
         let event_loop = EventLoop::new(term.clone(), listener, pty, false, false)?;
         let sender = event_loop.channel();

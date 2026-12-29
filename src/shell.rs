@@ -16,6 +16,11 @@ const LONGEST_PICTURE: usize = 16 * 1024 * 1024;
 const PICTURE: &[u8] = b"1337;File=";
 
 /// Thứ bộ đọc lén vừa bắt được.
+pub enum Report {
+    Directory(PathBuf),
+    Prompt,
+}
+
 pub enum Found<'a> {
     Directory(PathBuf),
     /// Nội dung sau "1337;File=", và vị trí ngay sau chuỗi trong đoạn đang đọc.
@@ -91,7 +96,7 @@ fn directory(osc: &[u8]) -> Option<PathBuf> {
 pub struct Tap {
     pty: Pty,
     scanner: Scanner,
-    report: Box<dyn Fn(PathBuf) + Send>,
+    report: Box<dyn Fn(Report) + Send>,
     pictures: picture::Store,
     /// Phần đã chèn thêm mà bộ đệm của người đọc chưa chứa hết.
     pending: Vec<u8>,
@@ -103,7 +108,7 @@ pub struct Tap {
 }
 
 impl Tap {
-    pub fn new(pty: Pty, pictures: picture::Store, report: impl Fn(PathBuf) + Send + 'static) -> Self {
+    pub fn new(pty: Pty, pictures: picture::Store, report: impl Fn(Report) + Send + 'static) -> Self {
         Self {
             pty,
             scanner: Scanner::default(),
@@ -149,14 +154,17 @@ impl Read for Tap {
         let mut inserts = Vec::new();
         let (report, pictures) = (&self.report, &self.pictures);
         self.scanner.feed(&buf[..n], |found| match found {
-            Found::Directory(path) => report(path),
+            Found::Directory(path) => report(Report::Directory(path)),
             Found::Picture(payload, end) => {
                 if let Some(p) = picture::decode(payload) {
                     let id = pictures.lock().unwrap_or_else(|e| e.into_inner()).add(p);
                     inserts.push((end, picture::marker(id)));
                 }
             }
-            Found::Prompt(height, end) => inserts.push((end, prompt::marker(height).to_string())),
+            Found::Prompt(height, end) => {
+                report(Report::Prompt);
+                inserts.push((end, prompt::marker(height).to_string()));
+            }
         });
         if inserts.is_empty() {
             return Ok(n);
