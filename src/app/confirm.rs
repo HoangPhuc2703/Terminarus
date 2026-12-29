@@ -27,7 +27,7 @@ fn frames((w, h): (f32, f32), cw: f32, ch: f32) -> [Rect; 3] {
 }
 
 impl Confirm {
-    pub fn draw(&self, renderer: &mut Renderer, fonts: &mut Fonts, theme: &Theme, window: (u32, u32), vi: bool) {
+    pub fn draw(&self, renderer: &mut Renderer, fonts: &mut Fonts, theme: &Theme, window: (u32, u32), vi: bool, many: bool) {
         let (cw, ch) = (fonts.cell_width, fonts.cell_height);
         let size = (window.0 as f32, window.1 as f32);
         let [d, cancel, ok] = frames(size, cw, ch);
@@ -41,6 +41,8 @@ impl Confirm {
             draw_text(renderer, fonts, text, x, y, n, color, bold);
         };
         let question = match (self.target, vi) {
+            (Closing::Window, true) if many => "Đóng cửa sổ này?",
+            (Closing::Window, false) if many => "Close this window?",
             (Closing::Window, true) => "Đóng Terminarus?",
             (Closing::Tab(_), true) => "Đóng tab này?",
             (Closing::Pane(_), true) => "Đóng khung này?",
@@ -77,7 +79,7 @@ impl App {
 
     fn close_now(&mut self, el: &ActiveEventLoop, target: Closing) {
         match target {
-            Closing::Window => el.exit(),
+            Closing::Window => self.close_window(el),
             Closing::Pane(id) => self.close_pane(el, id),
             Closing::Tab(i) => {
                 for id in self.win.tabs.get(i).map(|t| t.root.leaves()).unwrap_or_default() {

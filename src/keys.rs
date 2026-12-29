@@ -37,6 +37,7 @@ pub enum Action {
     PrevPrompt,
     NextPrompt,
     CopyOutput,
+    NewWindow,
 }
 
 fn action(name: &str) -> Result<Option<Action>, String> {
@@ -73,6 +74,7 @@ fn action(name: &str) -> Result<Option<Action>, String> {
         "prev_prompt" => PrevPrompt,
         "next_prompt" => NextPrompt,
         "copy_output" => CopyOutput,
+        "new_window" => NewWindow,
         _ => match name.strip_prefix("tab_").and_then(|n| n.parse::<usize>().ok()) {
             Some(n @ 1..=9) => Tab(n - 1),
             _ => return Err(format!("unknown action \"{name}\"")),
@@ -167,6 +169,7 @@ impl Keymap {
             ("ctrl+shift+up", "prev_prompt"),
             ("ctrl+shift+down", "next_prompt"),
             ("ctrl+shift+g", "copy_output"),
+            ("ctrl+shift+m", "new_window"),
         ];
         if cfg!(windows) {
             defaults.extend([("ctrl+v", "paste"), ("ctrl+c", "copy_or_interrupt")]);
@@ -174,6 +177,7 @@ impl Keymap {
         if cfg!(target_os = "macos") {
             defaults.extend([
                 ("super+t", "new_tab"),
+                ("super+n", "new_window"),
                 ("super+w", "close_pane"),
                 ("super+c", "copy"),
                 ("super+v", "paste"),

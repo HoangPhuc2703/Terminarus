@@ -4,6 +4,7 @@ mod copy_mode;
 mod dropdown;
 mod menu;
 mod remote;
+mod windows;
 
 use std::collections::{HashMap, HashSet};
 use std::num::NonZeroU32;
@@ -68,6 +69,12 @@ struct Tab {
     zoomed: bool,
     /// Tên người dùng đặt.
     name: Option<String>,
+}
+
+impl Tab {
+    fn new(id: u64) -> Self {
+        Self { root: Node::Leaf(id), focus: id, zoomed: false, name: None }
+    }
 }
 
 /// Đường chia đang được kéo bằng chuột.
@@ -274,7 +281,8 @@ impl App {
         self.relayout();
     }
 
-    fn create_window(&mut self, el: &ActiveEventLoop) -> Result<(), String> {
+    /// Dựng cửa sổ và OpenGL cho `self.win`, chưa hiện.
+    fn build_window(&mut self, el: &ActiveEventLoop) -> Result<(), String> {
         let scale = el.primary_monitor().map_or(1.0, |m| m.scale_factor()) as f32;
         let fonts = self.load_fonts(scale)?;
         let w = &self.config.window;
@@ -336,6 +344,11 @@ impl App {
             self.rebuild_fonts();
         }
         self.apply_background();
+        Ok(())
+    }
+
+    fn create_window(&mut self, el: &ActiveEventLoop) -> Result<(), String> {
+        self.build_window(el)?;
         self.apply_control();
         self.apply_quake();
         self.new_tab();
@@ -347,11 +360,7 @@ impl App {
             let hint = if self.config.window.language == "vi" { "gõ phím bất kỳ để bắt đầu" } else { "press any key to start" };
             self.win.splash = Some(Splash::new(self.splash_info(), hint));
         }
-        self.draw();
-        if let Some(g) = &self.win.gfx {
-            g.window.set_visible(true);
-            g.window.request_redraw();
-        }
+        self.show_window();
         Ok(())
     }
 
@@ -478,6 +487,10 @@ impl App {
     /// dùng shell trong cấu hình.
     fn spawn_pane(&mut self, from: Option<u64>, profile: Option<Profile>) -> Option<u64> {
         let directory = self.directory_for(from);
+        self.spawn_at(directory, profile)
+    }
+
+    fn spawn_at(&mut self, directory: Option<PathBuf>, profile: Option<Profile>) -> Option<u64> {
         let id = self.next_id;
         self.next_id += 1;
         let size = self.grid_size(self.content_rect());
@@ -500,9 +513,7 @@ impl App {
 
     fn new_tab_with(&mut self, profile: Option<Profile>) {
         if let Some(id) = self.spawn_pane(self.focused_id(), profile) {
-            self.win.tabs.push(Tab { root: Node::Leaf(id), focus: id, zoomed: false, name: None });
-            self.win.active = self.win.tabs.len() - 1;
-            self.relayout();
+            self.push_tab(Tab::new(id));
         }
     }
 
@@ -521,6 +532,7 @@ impl App {
     }
 
     fn close_pane(&mut self, el: &ActiveEventLoop, id: u64) {
+        self.switch_to_pane(id);
         if self.panes.remove(&id).is_none() {
             return;
         }
@@ -545,7 +557,7 @@ impl App {
         self.win.renaming = None;
         self.win.tab_drag = None;
         if self.win.tabs.is_empty() {
-            el.exit();
+            self.close_window(el);
         } else {
             self.relayout();
         }
@@ -703,6 +715,7 @@ impl App {
                 }
             }
             Action::OpenConfig => self.open_config(),
+            Action::NewWindow => self.new_window(el),
             Action::ClearBackground => self.choose_background(None),
             Action::ChooseBackground => self.pick_background(),
             Action::PrevPrompt | Action::NextPrompt => {
@@ -992,8 +1005,10 @@ impl App {
                 for p in self.panes.values() {
                     p.term.lock().set_options(term_config(&self.config));
                 }
-                self.rebuild_fonts();
-                self.apply_background();
+                self.each_window(|app| {
+                    app.rebuild_fonts();
+                    app.apply_background();
+                });
                 self.apply_control();
                 self.apply_quake();
             }
@@ -1192,7 +1207,8 @@ impl App {
         }
 
         if let Some(confirm) = &self.win.confirm {
-            confirm.draw(renderer, fonts, theme, (width, height), self.config.window.language == "vi");
+            let many = !self.others.is_empty();
+            confirm.draw(renderer, fonts, theme, (width, height), self.config.window.language == "vi", many);
         }
 
         renderer.finish(theme.bg, self.config.window.opacity.clamp(0.2, 1.0));
@@ -1597,7 +1613,11 @@ impl ApplicationHandler<UserEvent> for App {
 
     fn user_event(&mut self, el: &ActiveEventLoop, event: UserEvent) {
         match event {
-            UserEvent::Term(id, event) => self.term_event(el, id, event),
+            UserEvent::Term(id, event) => {
+                if self.switch_to_pane(id) {
+                    self.term_event(el, id, event);
+                }
+            }
             UserEvent::ConfigChanged => self.reload(),
             UserEvent::PicturePicked(result) => self.picture_picked(result),
             UserEvent::Directory(id, path) => {
@@ -1610,7 +1630,10 @@ impl ApplicationHandler<UserEvent> for App {
         }
     }
 
-    fn window_event(&mut self, el: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
+    fn window_event(&mut self, el: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
+        if !self.switch_to_window(id) {
+            return;
+        }
         match event {
             WindowEvent::CloseRequested => self.request_close(el, Closing::Window),
             WindowEvent::DroppedFile(path) => self.dropped(path),
@@ -1723,12 +1746,16 @@ impl ApplicationHandler<UserEvent> for App {
         let mut wake: Option<Instant> = None;
         let mut sooner = |t: Instant| wake = Some(wake.map_or(t, |w| w.min(t)));
 
-        let blinking = self.win.focused && self.focused_pane().is_some_and(|p| p.term.lock().cursor_style().blinking);
+        let mut blinking = false;
+        self.each_window(|app| {
+            blinking |= app.win.focused && app.focused_pane().is_some_and(|p| p.term.lock().cursor_style().blinking);
+        });
+        let mut blinked = false;
         if blinking {
             if now >= self.blink_at {
                 self.blink_on = !self.blink_on;
                 self.blink_at = now + BLINK;
-                self.win.dirty = true;
+                blinked = true;
             }
             sooner(self.blink_at);
         } else {
@@ -1752,8 +1779,8 @@ impl ApplicationHandler<UserEvent> for App {
                         }
                         None if line.starts_with("find:") => self.type_search(&line[5..]),
                         None => {
-                            if let Some(p) = self.focused_pane() {
-                                p.write(format!("{line}\r").into_bytes());
+                            if let Some(id) = self.focused_id() {
+                                self.panes[&id].write(format!("{line}\r").into_bytes());
                             }
                         }
                     }
@@ -1761,13 +1788,6 @@ impl ApplicationHandler<UserEvent> for App {
             } else {
                 sooner(due);
             }
-        }
-
-        if self.step_slide() {
-            sooner(now + FRAME);
-        }
-        if let Some(t) = self.expire(now) {
-            sooner(t);
         }
 
         if self.options.screenshot.is_some() {
@@ -1780,23 +1800,31 @@ impl ApplicationHandler<UserEvent> for App {
             sooner(due);
         }
 
-        if let Some(s) = &self.win.splash {
-            if s.moving() {
-                self.win.animating = true;
-            } else {
-                sooner(s.next_change());
+        self.each_window(|app| {
+            if let Some(t) = app.expire(now) {
+                sooner(t);
             }
-        }
-
-        if self.win.animating {
-            sooner(now + FRAME);
-            self.win.dirty = true;
-        }
-        if self.win.dirty {
-            if let Some(g) = &self.win.gfx {
-                g.window.request_redraw();
+            app.win.dirty |= blinked && app.win.focused;
+            if app.step_slide() {
+                sooner(now + FRAME);
             }
-        }
+            if let Some(s) = &app.win.splash {
+                if s.moving() {
+                    app.win.animating = true;
+                } else {
+                    sooner(s.next_change());
+                }
+            }
+            if app.win.animating {
+                sooner(now + FRAME);
+                app.win.dirty = true;
+            }
+            if app.win.dirty {
+                if let Some(g) = &app.win.gfx {
+                    g.window.request_redraw();
+                }
+            }
+        });
         el.set_control_flow(wake.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
     }
 }

@@ -73,6 +73,10 @@ impl App {
     }
 
     pub(super) fn control_request(&mut self, request: Request) {
+        // Làm việc trên cửa sổ đang chứa ô được nhắc tới.
+        if let Some(id) = request.params["pane"].as_u64() {
+            self.switch_to_pane(id);
+        }
         let result = self.answer(&request.method, &request.params);
         let _ = request.reply.send(result);
     }
@@ -237,6 +241,8 @@ impl App {
         }
         if before != (self.marks.len(), self.win.notice.is_some()) {
             self.win.dirty = true;
+            // Nhãn có thể nằm ở cửa sổ khác.
+            self.others.iter_mut().for_each(|w| w.dirty = true);
         }
         self.marks.values().copied().chain(self.win.notice.as_ref().map(|(_, until)| *until)).min()
     }
