@@ -23,6 +23,7 @@ mod quake;
 mod render;
 mod screen;
 mod search;
+mod session;
 mod shell;
 mod splash;
 mod trail;
