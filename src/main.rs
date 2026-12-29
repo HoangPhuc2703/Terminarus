@@ -25,6 +25,7 @@ mod screen;
 mod search;
 mod session;
 mod shell;
+mod sound;
 mod splash;
 mod trail;
 mod view;
