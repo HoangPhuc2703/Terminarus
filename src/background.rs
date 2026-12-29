@@ -59,29 +59,41 @@ pub fn is_picture(path: &Path) -> bool {
         .is_some_and(|e| ["jpg", "jpeg", "png"].iter().any(|x| e.eq_ignore_ascii_case(x)))
 }
 
-/// Đặt hoặc bỏ `[background] image`, giữ nguyên chú thích và các mục khác.
-pub fn with_image(text: &str, image: Option<&str>) -> Result<String, String> {
+/// Đặt hoặc bỏ một khoá, giữ nguyên chú thích và các mục khác.
+/// `section` rỗng là phần đầu file.
+pub fn with_value(text: &str, section: &str, key: &str, value: Option<toml_edit::Value>) -> Result<String, String> {
     let mut doc: toml_edit::DocumentMut = text.parse().map_err(|e| format!("the config file has an error: {e}"))?;
-    let table = doc.entry("background").or_insert(toml_edit::table());
-    let table = table.as_table_like_mut().ok_or("[background] is not a table")?;
-    match image {
-        Some(path) => {
-            table.insert("image", toml_edit::value(path));
-        }
+    let table: &mut dyn toml_edit::TableLike = if section.is_empty() {
+        doc.as_table_mut()
+    } else {
+        let item = doc.entry(section).or_insert(toml_edit::table());
+        item.as_table_like_mut().ok_or(format!("[{section}] is not a table"))?
+    };
+    match value {
+        // Giữ chú thích đứng cùng dòng với giá trị cũ.
+        Some(mut value) => match table.get_mut(key).and_then(|i| i.as_value_mut()) {
+            Some(old) => {
+                *value.decor_mut() = old.decor().clone();
+                *old = value;
+            }
+            None => {
+                table.insert(key, toml_edit::Item::Value(value));
+            }
+        },
         None => {
-            table.remove("image");
+            table.remove(key);
         }
     }
     Ok(doc.to_string())
 }
 
-pub fn save_image(config_path: &Path, image: Option<&str>) -> Result<(), String> {
+pub fn save_value(config_path: &Path, section: &str, key: &str, value: Option<toml_edit::Value>) -> Result<(), String> {
     let text = match std::fs::read_to_string(config_path) {
         Ok(t) => t.trim_start_matches('\u{feff}').to_string(),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => SAMPLE.to_string(),
         Err(e) => return Err(e.to_string()),
     };
-    let next = with_image(&text, image)?;
+    let next = with_value(&text, section, key, value)?;
     let write = || {
         if let Some(dir) = config_path.parent() {
             std::fs::create_dir_all(dir)?;
@@ -89,6 +101,10 @@ pub fn save_image(config_path: &Path, image: Option<&str>) -> Result<(), String>
         std::fs::write(config_path, next)
     };
     write().map_err(|e| format!("could not write the config file: {e}"))
+}
+
+pub fn save_image(config_path: &Path, image: Option<&str>) -> Result<(), String> {
+    save_value(config_path, "background", "image", image.map(Into::into))
 }
 
 #[cfg(test)]
@@ -106,10 +122,14 @@ mod tests {
     #[test]
     fn setting_the_image_keeps_comments() {
         let text = "# ghi chu cua toi\ntheme = \"light\"\n\n[background]\ndim = 0.3 # toi\n";
-        let set = with_image(text, Some("D:\\anh.jpg")).unwrap();
+        let set = with_value(text, "background", "image", Some("D:\\anh.jpg".into())).unwrap();
         assert!(set.contains("# ghi chu cua toi") && set.contains("dim = 0.3 # toi"));
         assert!(crate::config::Config::parse(&set).is_ok_and(|c| c.background.image == "D:\\anh.jpg"));
-        let cleared = with_image(&set, None).unwrap();
+        let cleared = with_value(&set, "background", "image", None).unwrap();
         assert!(!cleared.contains("image"));
+        let themed = with_value(&cleared, "", "theme", Some("gruvbox".into())).unwrap();
+        let coloured = with_value(&themed, "colors", "cursor", Some("#ffffff".into())).unwrap();
+        let parsed = crate::config::Config::parse(&coloured).expect("still valid");
+        assert!(parsed.theme == "gruvbox" && parsed.colors.cursor.as_deref() == Some("#ffffff"));
     }
 }
