@@ -19,6 +19,7 @@ pub struct Config {
     pub colors: ColorOverrides,
     pub background: BackgroundConfig,
     pub control: ControlConfig,
+    pub notify: NotifyConfig,
     pub quake: QuakeConfig,
     /// Shell để chọn khi mở tab; để trống thì tự tìm.
     pub profiles: Vec<crate::profiles::Profile>,
@@ -38,6 +39,22 @@ pub struct QuakeConfig {
 impl Default for QuakeConfig {
     fn default() -> Self {
         Self { hotkey: String::new(), height: 0.5 }
+    }
+}
+
+/// Báo khi người dùng đang nhìn chỗ khác.
+#[derive(Deserialize, Clone)]
+#[serde(default, deny_unknown_fields)]
+pub struct NotifyConfig {
+    /// Chuông của chương trình.
+    pub bell: bool,
+    /// Lệnh chạy lâu hơn ngần này giây thì báo khi xong; 0 = tắt.
+    pub after: u64,
+}
+
+impl Default for NotifyConfig {
+    fn default() -> Self {
+        Self { bell: true, after: 10 }
     }
 }
 

@@ -109,6 +109,9 @@ impl App {
                     bytes.push('\r');
                 }
                 pane.write(bytes.into_bytes());
+                if params["enter"].as_bool().unwrap_or(false) {
+                    self.started_command(id);
+                }
                 self.mark(id);
                 Ok(json!({ "sent": true }))
             }

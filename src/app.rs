@@ -3,6 +3,7 @@ mod confirm;
 mod copy_mode;
 mod dropdown;
 mod menu;
+mod alerts;
 mod remote;
 mod restore;
 mod windows;
@@ -188,6 +189,8 @@ pub struct App {
     /// Cửa sổ đang xử lý; các cửa sổ khác nằm trong `others`.
     win: Win,
     others: Vec<Win>,
+    /// Ô đang chờ người dùng ngó tới.
+    alerts: HashSet<u64>,
     store: Option<session::Store>,
     save_at: Instant,
     config: Config,
@@ -228,6 +231,7 @@ impl App {
             proxy,
             win: Win::new(),
             others: Vec::new(),
+            alerts: HashSet::new(),
             store: None,
             save_at: Instant::now() + BLINK,
             config,
@@ -547,6 +551,7 @@ impl App {
 
     fn close_pane(&mut self, el: &ActiveEventLoop, id: u64) {
         self.switch_to_pane(id);
+        self.alerts.remove(&id);
         if self.panes.remove(&id).is_none() {
             return;
         }
@@ -1034,6 +1039,12 @@ impl App {
 
     fn draw(&mut self) {
         let rects = self.pane_rects();
+        // Đã nhìn tới thì gỡ chấm.
+        if self.win.focused {
+            for (id, _) in &rects {
+                self.alerts.remove(id);
+            }
+        }
         let focus = self.focused_id();
         let (width, height) = self.window_size();
         let chrome = self.bar();
@@ -1046,11 +1057,12 @@ impl App {
                 if let Some((_, typed)) = self.win.renaming.as_ref().filter(|(tab, _)| *tab == i) {
                     return format!("{typed}_");
                 }
+                let dot = if t.root.leaves().iter().any(|l| self.alerts.contains(l)) { "● " } else { "" };
                 if let Some(name) = &t.name {
-                    return if t.zoomed { format!("[zoom] {name}") } else { name.clone() };
+                    return if t.zoomed { format!("[zoom] {name}") } else { format!("{dot}{name}") };
                 }
                 let title = short_title(self.panes.get(&t.focus).map_or("", |p| p.title.as_str()));
-                if t.zoomed { format!("[zoom] {title}") } else { title }
+                if t.zoomed { format!("[zoom] {title}") } else { format!("{dot}{title}") }
             })
             .collect();
         let target = chrome.tab_x(self.win.active);
@@ -1561,7 +1573,8 @@ impl App {
                     let _ = c.set_text(text);
                 }
             }
-            Event::ClipboardLoad(..) | Event::Bell | Event::ChildExit(_) => {}
+            Event::Bell => self.bell(id),
+            Event::ClipboardLoad(..) | Event::ChildExit(_) => {}
             Event::Exit => self.close_pane(el, id),
         }
     }
@@ -1647,7 +1660,7 @@ impl ApplicationHandler<UserEvent> for App {
                     p.directory = Some(path);
                 }
             }
-            UserEvent::Prompt(_) => {}
+            UserEvent::Prompt(id) => self.command_finished(id),
             UserEvent::Summon => self.summon(),
             UserEvent::Control(request) => self.control_request(request),
         }
@@ -1712,6 +1725,11 @@ impl ApplicationHandler<UserEvent> for App {
                 } else if let Some(bytes) =
                     keys::encode(&event.logical_key, &base, event.text.as_deref(), self.mods, self.mode())
                 {
+                    if event.logical_key == Key::Named(NamedKey::Enter) && self.mods.is_empty() {
+                        if let Some(id) = self.focused_id() {
+                            self.started_command(id);
+                        }
+                    }
                     if let Some(p) = self.focused_pane() {
                         let mut term = p.term.lock();
                         term.selection = None;
@@ -1808,6 +1826,7 @@ impl ApplicationHandler<UserEvent> for App {
                         None if line.starts_with("find:") => self.type_search(&line[5..]),
                         None => {
                             if let Some(id) = self.focused_id() {
+                                self.started_command(id);
                                 self.panes[&id].write(format!("{line}\r").into_bytes());
                             }
                         }

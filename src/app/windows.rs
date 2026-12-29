@@ -134,6 +134,7 @@ impl App {
         for tab in &self.win.tabs {
             for id in tab.root.leaves() {
                 self.panes.remove(&id);
+                self.alerts.remove(&id);
             }
         }
         self.win = next;

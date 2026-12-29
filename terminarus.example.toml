@@ -56,6 +56,12 @@ inherit_directory = true  # new tabs and panes open where the current one is
 [tab_bar]
 always_show = true
 
+# Tell you when you are looking elsewhere: the taskbar flashes and the tab gets a
+# dot. "after" = seconds a command must run before that; 0 turns it off.
+[notify]
+bell = true
+after = 10
+
 [selection]
 copy_on_select = false
 
