@@ -131,17 +131,17 @@ impl App {
                 };
                 let profile = self.panes[&target].profile.clone();
                 let id = self.spawn_pane(Some(target), profile).ok_or("could not start the shell")?;
-                if let Some(tab) = self.tabs.iter_mut().find(|t| t.root.leaves().contains(&target)) {
+                if let Some(tab) = self.win.tabs.iter_mut().find(|t| t.root.leaves().contains(&target)) {
                     tab.root.split(target, id, side_by_side);
                     tab.zoomed = false;
                 }
                 // Cây đã đổi, đường chia đang kéo không còn đúng nữa.
-                self.drag = None;
+                self.win.drag = None;
                 Ok(self.opened(id))
             }
             "new_tab" => {
                 let id = self.spawn_pane(self.focused_id(), None).ok_or("could not start the shell")?;
-                self.tabs.push(Tab { root: Node::Leaf(id), focus: id, zoomed: false, name: None });
+                self.win.tabs.push(Tab { root: Node::Leaf(id), focus: id, zoomed: false, name: None });
                 Ok(self.opened(id))
             }
             "close" => {
@@ -157,7 +157,7 @@ impl App {
             "notify" => {
                 let message = params["message"].as_str().ok_or("message is required")?;
                 self.notify(message.chars().filter(|c| !c.is_control()).take(200).collect());
-                if let Some(g) = &self.gfx {
+                if let Some(g) = &self.win.gfx {
                     g.window.request_user_attention(Some(UserAttentionType::Informational));
                 }
                 Ok(json!({ "shown": true }))
@@ -184,7 +184,7 @@ impl App {
 
     fn list(&self) -> Value {
         let tabs: Vec<Value> = self
-            .tabs
+            .win.tabs
             .iter()
             .enumerate()
             .map(|(i, tab)| {
@@ -199,11 +199,11 @@ impl App {
                             "title": p.title,
                             "cols": p.size.cols,
                             "rows": p.size.rows,
-                            "focused": i == self.active && tab.focus == id,
+                            "focused": i == self.win.active && tab.focus == id,
                         }))
                     })
                     .collect();
-                json!({ "tab": i + 1, "name": tab.name, "active": i == self.active, "panes": panes })
+                json!({ "tab": i + 1, "name": tab.name, "active": i == self.win.active, "panes": panes })
             })
             .collect();
         json!({ "tabs": tabs })
@@ -212,33 +212,33 @@ impl App {
     fn mark(&mut self, id: u64) {
         self.marks.insert(id, Instant::now() + MARK);
         self.dismiss_splash();
-        self.dirty = true;
+        self.win.dirty = true;
     }
 
     pub(super) fn notify(&mut self, message: String) {
-        self.notice = Some((message, Instant::now() + NOTICE));
-        self.dirty = true;
+        self.win.notice = Some((message, Instant::now() + NOTICE));
+        self.win.dirty = true;
     }
 
     pub(super) fn set_awake(&mut self, on: bool) -> Result<(), String> {
         if on != self.awake.is_some() {
             self.awake = if on { Some(Awake::start()?) } else { None };
-            self.dirty = true;
+            self.win.dirty = true;
         }
         Ok(())
     }
 
     /// Gỡ nhãn và thông báo đã hết hạn; trả về lúc cần thức dậy kế tiếp.
     pub(super) fn expire(&mut self, now: Instant) -> Option<Instant> {
-        let before = (self.marks.len(), self.notice.is_some());
+        let before = (self.marks.len(), self.win.notice.is_some());
         self.marks.retain(|_, until| *until > now);
-        if self.notice.as_ref().is_some_and(|(_, until)| *until <= now) {
-            self.notice = None;
+        if self.win.notice.as_ref().is_some_and(|(_, until)| *until <= now) {
+            self.win.notice = None;
         }
-        if before != (self.marks.len(), self.notice.is_some()) {
-            self.dirty = true;
+        if before != (self.marks.len(), self.win.notice.is_some()) {
+            self.win.dirty = true;
         }
-        self.marks.values().copied().chain(self.notice.as_ref().map(|(_, until)| *until)).min()
+        self.marks.values().copied().chain(self.win.notice.as_ref().map(|(_, until)| *until)).min()
     }
 }
 

@@ -91,14 +91,14 @@ impl App {
     }
 
     fn open_menu(&mut self, x: f32, y: f32, items: Vec<(String, Choice)>) {
-        self.renaming = None;
-        self.menu = (!items.is_empty()).then_some(Menu { x, y, items, selected: 0 });
-        self.dirty = true;
+        self.win.renaming = None;
+        self.win.menu = (!items.is_empty()).then_some(Menu { x, y, items, selected: 0 });
+        self.win.dirty = true;
     }
 
     fn choose(&mut self, el: &ActiveEventLoop, index: usize) {
-        let Some(mut menu) = self.menu.take() else { return };
-        self.dirty = true;
+        let Some(mut menu) = self.win.menu.take() else { return };
+        self.win.dirty = true;
         if index >= menu.items.len() {
             return;
         }
@@ -111,7 +111,7 @@ impl App {
 
     /// Phím khi menu hoặc ô đổi tên đang mở. Trả về true nếu đã dùng phím.
     pub(super) fn overlay_key(&mut self, el: &ActiveEventLoop, key: &Key, text: Option<&str>) -> bool {
-        if let Some(menu) = &mut self.menu {
+        if let Some(menu) = &mut self.win.menu {
             let n = menu.items.len();
             match key {
                 Key::Named(NamedKey::ArrowDown | NamedKey::Tab) => menu.selected = (menu.selected + 1) % n,
@@ -120,7 +120,7 @@ impl App {
                     let i = menu.selected;
                     self.choose(el, i);
                 }
-                Key::Named(NamedKey::Escape) => self.menu = None,
+                Key::Named(NamedKey::Escape) => self.win.menu = None,
                 Key::Character(c) => {
                     if let Some(i @ 1..) = c.parse::<usize>().ok().filter(|i| *i <= n) {
                         self.choose(el, i - 1);
@@ -128,13 +128,13 @@ impl App {
                 }
                 _ => {}
             }
-            self.dirty = true;
+            self.win.dirty = true;
             return true;
         }
-        let Some((_, name)) = &mut self.renaming else { return false };
+        let Some((_, name)) = &mut self.win.renaming else { return false };
         match key {
             Key::Named(NamedKey::Enter) => self.finish_rename(),
-            Key::Named(NamedKey::Escape) => self.renaming = None,
+            Key::Named(NamedKey::Escape) => self.win.renaming = None,
             Key::Named(NamedKey::Backspace) => {
                 if self.mods.control_key() {
                     name.clear();
@@ -148,42 +148,42 @@ impl App {
                 }
             }
         }
-        self.dirty = true;
+        self.win.dirty = true;
         true
     }
 
     pub(super) fn type_name(&mut self, text: &str) {
-        if let Some((_, name)) = &mut self.renaming {
+        if let Some((_, name)) = &mut self.win.renaming {
             name.extend(text.chars().filter(|c| !c.is_control()).take(40usize.saturating_sub(name.chars().count())));
-            self.dirty = true;
+            self.win.dirty = true;
         }
     }
 
     pub(super) fn start_rename(&mut self, tab: usize) {
-        if let Some(t) = self.tabs.get(tab) {
-            self.renaming = Some((tab, t.name.clone().unwrap_or_default()));
-            self.dirty = true;
+        if let Some(t) = self.win.tabs.get(tab) {
+            self.win.renaming = Some((tab, t.name.clone().unwrap_or_default()));
+            self.win.dirty = true;
         }
     }
 
     /// Tên rỗng thì trở lại tiêu đề tự động.
     pub(super) fn finish_rename(&mut self) {
-        if let Some((tab, name)) = self.renaming.take() {
-            if let Some(t) = self.tabs.get_mut(tab) {
+        if let Some((tab, name)) = self.win.renaming.take() {
+            if let Some(t) = self.win.tabs.get_mut(tab) {
                 t.name = Some(name.trim().to_string()).filter(|n| !n.is_empty());
             }
-            self.dirty = true;
+            self.win.dirty = true;
         }
     }
 
     /// Chuột khi menu đang mở: chọn mục, hoặc bấm ra ngoài để đóng.
     pub(super) fn menu_click(&mut self, el: &ActiveEventLoop) -> bool {
-        let (Some(menu), Some(fonts)) = (&self.menu, &self.fonts) else { return false };
-        match menu.item_at(fonts.cell_width, fonts.cell_height, self.window_size(), self.mouse) {
+        let (Some(menu), Some(fonts)) = (&self.win.menu, &self.win.fonts) else { return false };
+        match menu.item_at(fonts.cell_width, fonts.cell_height, self.window_size(), self.win.mouse) {
             Some(i) => self.choose(el, i),
             None => {
-                self.menu = None;
-                self.dirty = true;
+                self.win.menu = None;
+                self.win.dirty = true;
             }
         }
         true
@@ -191,46 +191,46 @@ impl App {
 
     pub(super) fn menu_hover(&mut self) {
         let window = self.window_size();
-        let (Some(menu), Some(fonts)) = (&mut self.menu, &self.fonts) else { return };
-        let item = menu.item_at(fonts.cell_width, fonts.cell_height, window, self.mouse);
-        if let Some(g) = &self.gfx {
+        let (Some(menu), Some(fonts)) = (&mut self.win.menu, &self.win.fonts) else { return };
+        let item = menu.item_at(fonts.cell_width, fonts.cell_height, window, self.win.mouse);
+        if let Some(g) = &self.win.gfx {
             g.window.set_cursor(if item.is_some() { CursorIcon::Pointer } else { CursorIcon::Default });
         }
         if let Some(i) = item {
             if i != menu.selected {
                 menu.selected = i;
-                self.dirty = true;
+                self.win.dirty = true;
             }
         }
     }
 
     /// Bấm trái vào tab: chọn, bấm đúp thì đổi tên, giữ rồi kéo thì đổi chỗ.
     pub(super) fn press_tab(&mut self, i: usize) {
-        if i >= self.tabs.len() {
+        if i >= self.win.tabs.len() {
             return;
         }
-        let (last, at) = self.tab_click;
+        let (last, at) = self.win.tab_click;
         if last == i && at.elapsed() < Duration::from_millis(400) {
             self.start_rename(i);
         } else {
-            self.tab_drag = Some(i);
-            self.active = i;
+            self.win.tab_drag = Some(i);
+            self.win.active = i;
             self.relayout();
         }
-        self.tab_click = (i, Instant::now());
+        self.win.tab_click = (i, Instant::now());
     }
 
     pub(super) fn drag_tab(&mut self) {
-        let Some(from) = self.tab_drag else { return };
+        let Some(from) = self.win.tab_drag else { return };
         // Chỉ xét hoành độ, để kéo trượt khỏi thanh vẫn đổi chỗ được.
-        let Hit::Tab(to) = self.bar().hit(self.mouse.0, self.bar_height() / 2.0) else { return };
-        if to != from && to < self.tabs.len() && from < self.tabs.len() {
-            let tab = self.tabs.remove(from);
-            self.tabs.insert(to, tab);
-            self.active = to;
-            self.tab_drag = Some(to);
-            self.tab_click.1 = Instant::now() - Duration::from_secs(1);
-            self.dirty = true;
+        let Hit::Tab(to) = self.bar().hit(self.win.mouse.0, self.bar_height() / 2.0) else { return };
+        if to != from && to < self.win.tabs.len() && from < self.win.tabs.len() {
+            let tab = self.win.tabs.remove(from);
+            self.win.tabs.insert(to, tab);
+            self.win.active = to;
+            self.win.tab_drag = Some(to);
+            self.win.tab_click.1 = Instant::now() - Duration::from_secs(1);
+            self.win.dirty = true;
         }
     }
 }

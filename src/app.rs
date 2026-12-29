@@ -92,21 +92,13 @@ struct Gfx {
     window: Window,
 }
 
-pub struct App {
-    options: Options,
-    proxy: EventLoopProxy<UserEvent>,
-    config: Config,
-    theme: Theme,
-    keymap: Keymap,
-    error: Option<String>,
+/// Trạng thái riêng của một cửa sổ. Shell, cấu hình thì dùng chung.
+struct Win {
     gfx: Option<Gfx>,
     fonts: Option<Fonts>,
     zoom: f32,
-    panes: HashMap<u64, Pane>,
     tabs: Vec<Tab>,
     active: usize,
-    next_id: u64,
-    mods: ModifiersState,
     mouse: (f32, f32),
     hover: Option<Hit>,
     splash: Option<Splash>,
@@ -121,23 +113,13 @@ pub struct App {
     /// Liên kết đang được trỏ tới khi giữ Ctrl, kèm ô chứa nó.
     link: Option<(u64, Link)>,
     drag: Option<Drag>,
-    /// Hộp thoại chọn ảnh đang mở.
-    picking: bool,
-    control: Option<Server>,
-    /// Ô do kênh điều khiển mở; chỉ những ô này nó được đóng.
-    opened_by_control: HashSet<u64>,
-    /// Ô vừa bị chương trình khác gõ vào, và lúc gỡ nhãn.
-    marks: HashMap<u64, Instant>,
     notice: Option<(String, Instant)>,
     /// Hộp thoại hỏi đóng đang mở.
     confirm: Option<confirm::Confirm>,
-    awake: Option<Awake>,
     trail: Option<Trail>,
     menu: Option<menu::Menu>,
     /// Tab đang đổi tên và chữ đã gõ.
     renaming: Option<(usize, String)>,
-    hotkey: Option<crate::quake::Hotkey>,
-    hotkey_text: String,
     /// Cửa sổ đang ở dạng trượt từ trên xuống.
     dropped_down: bool,
     slide: Option<dropdown::Slide>,
@@ -147,10 +129,74 @@ pub struct App {
     last_click: (Instant, u8),
     reported_cell: (usize, usize),
     scroll_rest: f32,
-    clipboard: Option<arboard::Clipboard>,
     focused: bool,
     dirty: bool,
     animating: bool,
+}
+
+impl Win {
+    fn new() -> Self {
+        Self {
+            gfx: None,
+            fonts: None,
+            zoom: 0.0,
+            tabs: Vec::new(),
+            active: 0,
+            mouse: (0.0, 0.0),
+            hover: None,
+            splash: None,
+            background: BackgroundConfig::default(),
+            pill_x: None,
+            bar_click: Instant::now(),
+            pressed: None,
+            selecting: false,
+            search: None,
+            link: None,
+            drag: None,
+            notice: None,
+            confirm: None,
+            trail: None,
+            menu: None,
+            renaming: None,
+            dropped_down: false,
+            slide: None,
+            tab_drag: None,
+            tab_click: (usize::MAX, Instant::now()),
+            divider_click: Instant::now() - BLINK,
+            last_click: (Instant::now(), 0),
+            reported_cell: (usize::MAX, usize::MAX),
+            scroll_rest: 0.0,
+            focused: true,
+            dirty: true,
+            animating: false,
+        }
+    }
+}
+
+pub struct App {
+    options: Options,
+    proxy: EventLoopProxy<UserEvent>,
+    /// Cửa sổ đang xử lý; các cửa sổ khác nằm trong `others`.
+    win: Win,
+    others: Vec<Win>,
+    config: Config,
+    theme: Theme,
+    keymap: Keymap,
+    error: Option<String>,
+    panes: HashMap<u64, Pane>,
+    next_id: u64,
+    mods: ModifiersState,
+    /// Hộp thoại chọn ảnh đang mở.
+    picking: bool,
+    control: Option<Server>,
+    /// Ô do kênh điều khiển mở; chỉ những ô này nó được đóng.
+    opened_by_control: HashSet<u64>,
+    /// Ô vừa bị chương trình khác gõ vào, và lúc gỡ nhãn.
+    marks: HashMap<u64, Instant>,
+    awake: Option<Awake>,
+    hotkey: Option<crate::quake::Hotkey>,
+    hotkey_text: String,
+    clipboard: Option<arboard::Clipboard>,
     blink_on: bool,
     blink_at: Instant,
     started: Instant,
@@ -169,53 +215,23 @@ impl App {
         Self {
             options,
             proxy,
+            win: Win::new(),
+            others: Vec::new(),
             config,
             theme,
             keymap,
             error,
-            gfx: None,
-            fonts: None,
-            zoom: 0.0,
             panes: HashMap::new(),
-            tabs: Vec::new(),
-            active: 0,
             next_id: 1,
             mods: ModifiersState::empty(),
-            mouse: (0.0, 0.0),
-            hover: None,
-            splash: None,
-            background: BackgroundConfig::default(),
-            pill_x: None,
-            bar_click: Instant::now(),
-            pressed: None,
-            selecting: false,
-            search: None,
-            link: None,
-            drag: None,
             picking: false,
             control: None,
             opened_by_control: HashSet::new(),
             marks: HashMap::new(),
-            notice: None,
-            confirm: None,
             awake: None,
-            trail: None,
-            menu: None,
-            renaming: None,
             hotkey: None,
             hotkey_text: String::new(),
-            dropped_down: false,
-            slide: None,
-            tab_drag: None,
-            tab_click: (usize::MAX, Instant::now()),
-            divider_click: Instant::now() - BLINK,
-            last_click: (Instant::now(), 0),
-            reported_cell: (usize::MAX, usize::MAX),
-            scroll_rest: 0.0,
             clipboard: None,
-            focused: true,
-            dirty: true,
-            animating: false,
             blink_on: true,
             blink_at: Instant::now() + BLINK,
             started: Instant::now(),
@@ -225,7 +241,7 @@ impl App {
     }
 
     fn scale(&self) -> f32 {
-        self.gfx.as_ref().map_or(1.0, |g| g.window.scale_factor() as f32)
+        self.win.gfx.as_ref().map_or(1.0, |g| g.window.scale_factor() as f32)
     }
 
     fn padding(&self) -> f32 {
@@ -234,7 +250,7 @@ impl App {
 
     fn load_fonts(&mut self, scale: f32) -> Result<Fonts, String> {
         // cỡ chữ tính bằng point, quy ra pixel theo 96 DPI
-        let size = (self.config.font.size + self.zoom).clamp(5.0, 72.0);
+        let size = (self.config.font.size + self.win.zoom).clamp(5.0, 72.0);
         let px = size * scale * if cfg!(target_os = "macos") { 1.0 } else { 96.0 / 72.0 };
         let font = &self.config.font;
         match Fonts::new(&font.family, px, font.line_height, font.ligatures) {
@@ -249,10 +265,10 @@ impl App {
     fn rebuild_fonts(&mut self) {
         let scale = self.scale();
         match self.load_fonts(scale) {
-            Ok(f) => self.fonts = Some(f),
+            Ok(f) => self.win.fonts = Some(f),
             Err(e) => self.error = Some(e),
         }
-        if let Some(g) = &mut self.gfx {
+        if let Some(g) = &mut self.win.gfx {
             g.renderer.clear_glyphs();
         }
         self.relayout();
@@ -313,8 +329,8 @@ impl App {
         let renderer = Renderer::new(gl)?;
         window.set_ime_allowed(true);
         window.set_cursor(CursorIcon::Text);
-        self.fonts = Some(fonts);
-        self.gfx = Some(Gfx { renderer, surface, context, window });
+        self.win.fonts = Some(fonts);
+        self.win.gfx = Some(Gfx { renderer, surface, context, window });
         // Màn hình thật có thể khác màn chính.
         if (self.scale() - scale).abs() > 0.01 {
             self.rebuild_fonts();
@@ -323,16 +339,16 @@ impl App {
         self.apply_control();
         self.apply_quake();
         self.new_tab();
-        if self.tabs.is_empty() {
+        if self.win.tabs.is_empty() {
             return Err(self.error.clone().unwrap_or_else(|| "could not start the shell".into()));
         }
         // Chạy kiểm thử bằng --send thì bỏ qua màn chào.
         if self.config.window.splash && self.options.send.is_empty() {
             let hint = if self.config.window.language == "vi" { "gõ phím bất kỳ để bắt đầu" } else { "press any key to start" };
-            self.splash = Some(Splash::new(self.splash_info(), hint));
+            self.win.splash = Some(Splash::new(self.splash_info(), hint));
         }
         self.draw();
-        if let Some(g) = &self.gfx {
+        if let Some(g) = &self.win.gfx {
             g.window.set_visible(true);
             g.window.request_redraw();
         }
@@ -344,8 +360,8 @@ impl App {
     }
 
     fn bar_height(&self) -> f32 {
-        match &self.fonts {
-            Some(f) if self.glass() || self.config.tab_bar.always_show || self.tabs.len() > 1 => {
+        match &self.win.fonts {
+            Some(f) if self.glass() || self.config.tab_bar.always_show || self.win.tabs.len() > 1 => {
                 (f.cell_height + 18.0 * self.scale()).round()
             }
             _ => 0.0,
@@ -355,12 +371,12 @@ impl App {
     fn bar(&self) -> Bar {
         let scale = self.scale();
         let mac = cfg!(target_os = "macos");
-        let fullscreen = self.gfx.as_ref().is_some_and(|g| g.window.fullscreen().is_some());
+        let fullscreen = self.win.gfx.as_ref().is_some_and(|g| g.window.fullscreen().is_some());
         Bar {
             width: self.window_size().0 as f32,
             height: self.bar_height(),
             scale,
-            tabs: self.tabs.len(),
+            tabs: self.win.tabs.len(),
             lights: self.glass() && !mac,
             inset: if self.glass() && mac && !fullscreen { 80.0 * scale } else { 0.0 },
         }
@@ -368,7 +384,7 @@ impl App {
 
     /// Mép cửa sổ không khung: trả về hướng kéo giãn.
     fn edge(&self, x: f32, y: f32) -> Option<ResizeDirection> {
-        let window = &self.gfx.as_ref()?.window;
+        let window = &self.win.gfx.as_ref()?.window;
         if !self.glass() || cfg!(target_os = "macos") || window.is_maximized() || window.fullscreen().is_some() {
             return None;
         }
@@ -390,7 +406,7 @@ impl App {
     }
 
     fn window_size(&self) -> (u32, u32) {
-        self.gfx.as_ref().map_or((1, 1), |g| {
+        self.win.gfx.as_ref().map_or((1, 1), |g| {
             let s = g.window.inner_size();
             (s.width.max(1), s.height.max(1))
         })
@@ -404,7 +420,7 @@ impl App {
 
     fn pane_rects(&self) -> Vec<(u64, Rect)> {
         let mut out = Vec::new();
-        if let Some(tab) = self.tabs.get(self.active) {
+        if let Some(tab) = self.win.tabs.get(self.win.active) {
             if tab.zoomed {
                 out.push((tab.focus, self.content_rect()));
             } else {
@@ -415,7 +431,7 @@ impl App {
     }
 
     fn grid_size(&self, rect: Rect) -> Size {
-        let fonts = self.fonts.as_ref().expect("font is loaded");
+        let fonts = self.win.fonts.as_ref().expect("font is loaded");
         let pad = self.padding() * 2.0;
         Size {
             cols: (((rect.w - pad) / fonts.cell_width) as usize).max(2),
@@ -426,11 +442,11 @@ impl App {
     }
 
     fn relayout(&mut self) {
-        if self.fonts.is_none() {
+        if self.win.fonts.is_none() {
             return;
         }
         let content = self.content_rect();
-        for tab in &self.tabs {
+        for tab in &self.win.tabs {
             let mut rects = Vec::new();
             if tab.zoomed {
                 // Các ô bị che giữ nguyên kích thước.
@@ -446,7 +462,7 @@ impl App {
                 }
             }
         }
-        self.dirty = true;
+        self.win.dirty = true;
     }
 
     /// Thư mục cho ô mới: theo ô `from`, ô đầu tiên thì theo `--cwd`.
@@ -472,7 +488,7 @@ impl App {
             }
             Err(e) => {
                 self.error = Some(format!("could not start the shell: {e}"));
-                self.dirty = true;
+                self.win.dirty = true;
                 None
             }
         }
@@ -484,19 +500,19 @@ impl App {
 
     fn new_tab_with(&mut self, profile: Option<Profile>) {
         if let Some(id) = self.spawn_pane(self.focused_id(), profile) {
-            self.tabs.push(Tab { root: Node::Leaf(id), focus: id, zoomed: false, name: None });
-            self.active = self.tabs.len() - 1;
+            self.win.tabs.push(Tab { root: Node::Leaf(id), focus: id, zoomed: false, name: None });
+            self.win.active = self.win.tabs.len() - 1;
             self.relayout();
         }
     }
 
     fn split(&mut self, side_by_side: bool) {
-        if self.tabs.is_empty() {
+        if self.win.tabs.is_empty() {
             return;
         }
         let profile = self.focused_pane().and_then(|p| p.profile.clone());
         if let Some(id) = self.spawn_pane(self.focused_id(), profile) {
-            let tab = &mut self.tabs[self.active];
+            let tab = &mut self.win.tabs[self.win.active];
             tab.root.split(tab.focus, id, side_by_side);
             tab.focus = id;
             tab.zoomed = false;
@@ -508,27 +524,27 @@ impl App {
         if self.panes.remove(&id).is_none() {
             return;
         }
-        if let Some(i) = self.tabs.iter().position(|t| t.root.leaves().contains(&id)) {
-            let tab = self.tabs.remove(i);
+        if let Some(i) = self.win.tabs.iter().position(|t| t.root.leaves().contains(&id)) {
+            let tab = self.win.tabs.remove(i);
             match tab.root.remove(id) {
                 Some(root) => {
                     let focus = if tab.focus == id { root.leaves()[0] } else { tab.focus };
-                    self.tabs.insert(i, Tab { root, focus, zoomed: false, name: tab.name });
+                    self.win.tabs.insert(i, Tab { root, focus, zoomed: false, name: tab.name });
                 }
-                None if self.active > i || self.active >= self.tabs.len() => {
-                    self.active = self.active.saturating_sub(1);
+                None if self.win.active > i || self.win.active >= self.win.tabs.len() => {
+                    self.win.active = self.win.active.saturating_sub(1);
                 }
                 None => {}
             }
         }
         // Cây đã đổi, đường chia đang kéo không còn đúng nữa.
-        self.drag = None;
+        self.win.drag = None;
         // Số thứ tự tab có thể đã đổi.
-        self.menu = None;
-        self.confirm = None;
-        self.renaming = None;
-        self.tab_drag = None;
-        if self.tabs.is_empty() {
+        self.win.menu = None;
+        self.win.confirm = None;
+        self.win.renaming = None;
+        self.win.tab_drag = None;
+        if self.win.tabs.is_empty() {
             el.exit();
         } else {
             self.relayout();
@@ -536,7 +552,7 @@ impl App {
     }
 
     fn focused_id(&self) -> Option<u64> {
-        self.tabs.get(self.active).map(|t| t.focus)
+        self.win.tabs.get(self.win.active).map(|t| t.focus)
     }
 
     fn focused_pane(&self) -> Option<&Pane> {
@@ -570,21 +586,21 @@ impl App {
         if let Some(p) = self.focused_pane() {
             p.term.lock().selection = None;
         }
-        self.dirty = true;
+        self.win.dirty = true;
     }
 
     fn paste(&mut self) {
         let Some(text) = self.clipboard().and_then(|c| c.get_text().ok()).filter(|t| !t.is_empty()) else {
             // Clipboard không có chữ (thường là ảnh): chuyển Ctrl+V cho chương trình bên trong,
             // ví dụ Claude Code tự đọc ảnh từ clipboard.
-            if self.search.is_none() {
+            if self.win.search.is_none() {
                 if let Some(p) = self.focused_pane() {
                     p.write(&b"\x16"[..]);
                 }
             }
             return;
         };
-        if self.search.is_some() {
+        if self.win.search.is_some() {
             self.type_search(text.lines().next().unwrap_or_default());
             return;
         }
@@ -598,24 +614,24 @@ impl App {
                 p.write(text.replace("\r\n", "\r").replace('\n', "\r").into_bytes());
             }
         }
-        self.dirty = true;
+        self.win.dirty = true;
     }
 
     fn scroll(&mut self, scroll: Scroll) {
         if let Some(p) = self.focused_pane() {
             p.term.lock().scroll_display(scroll);
         }
-        self.dirty = true;
+        self.win.dirty = true;
     }
 
     fn run(&mut self, el: &ActiveEventLoop, action: Action) {
         match action {
             Action::NewTab => self.new_tab(),
             Action::ProfileMenu => {
-                let (x, y) = (self.bar().tab_x(self.tabs.len()), self.bar_height());
+                let (x, y) = (self.bar().tab_x(self.win.tabs.len()), self.bar_height());
                 self.open_profile_menu(x, y);
             }
-            Action::RenameTab => self.start_rename(self.active),
+            Action::RenameTab => self.start_rename(self.win.active),
             Action::CopyMode => self.toggle_copy_mode(),
             Action::ClosePane => {
                 if let Some(id) = self.focused_id() {
@@ -623,21 +639,21 @@ impl App {
                 }
             }
             Action::NextTab | Action::PrevTab => {
-                let n = self.tabs.len().max(1);
+                let n = self.win.tabs.len().max(1);
                 let step = if action == Action::NextTab { 1 } else { n - 1 };
-                self.active = (self.active + step) % n;
+                self.win.active = (self.win.active + step) % n;
                 self.relayout();
             }
             Action::Tab(i) => {
-                if i < self.tabs.len() {
-                    self.active = i;
+                if i < self.win.tabs.len() {
+                    self.win.active = i;
                     self.relayout();
                 }
             }
             Action::SplitRight => self.split(true),
             Action::SplitDown => self.split(false),
             Action::FocusNext => {
-                if let Some(tab) = self.tabs.get_mut(self.active) {
+                if let Some(tab) = self.win.tabs.get_mut(self.win.active) {
                     let leaves = tab.root.leaves();
                     let i = leaves.iter().position(|&l| l == tab.focus).unwrap_or(0);
                     tab.focus = leaves[(i + 1) % leaves.len()];
@@ -647,13 +663,13 @@ impl App {
                 }
             }
             Action::ZoomPane => {
-                if let Some(tab) = self.tabs.get_mut(self.active) {
+                if let Some(tab) = self.win.tabs.get_mut(self.win.active) {
                     tab.zoomed = !tab.zoomed && matches!(tab.root, Node::Split { .. });
                     self.relayout();
                 }
             }
             Action::Search => {
-                self.search = match (&self.search, self.focused_id()) {
+                self.win.search = match (&self.win.search, self.focused_id()) {
                     (None, Some(pane)) => Some(Search::new(pane)),
                     _ => None,
                 };
@@ -669,9 +685,9 @@ impl App {
             }
             Action::Paste => self.paste(),
             Action::FontBigger | Action::FontSmaller | Action::FontReset => {
-                self.zoom = match action {
-                    Action::FontBigger => (self.zoom + 1.0).min(40.0),
-                    Action::FontSmaller => (self.zoom - 1.0).max(-6.0),
+                self.win.zoom = match action {
+                    Action::FontBigger => (self.win.zoom + 1.0).min(40.0),
+                    Action::FontSmaller => (self.win.zoom - 1.0).max(-6.0),
                     _ => 0.0,
                 };
                 self.rebuild_fonts();
@@ -681,7 +697,7 @@ impl App {
             Action::ScrollTop => self.scroll(Scroll::Top),
             Action::ScrollBottom => self.scroll(Scroll::Bottom),
             Action::Fullscreen => {
-                if let Some(g) = &self.gfx {
+                if let Some(g) = &self.win.gfx {
                     let next = g.window.fullscreen().is_none().then_some(Fullscreen::Borderless(None));
                     g.window.set_fullscreen(next);
                 }
@@ -719,20 +735,20 @@ impl App {
                 }
             }
         }
-        self.dirty = true;
+        self.win.dirty = true;
     }
 
     /// Ô tìm kiếm chỉ thuộc về một ô; chuyển sang ô khác thì đóng.
     fn drop_stale_search(&mut self) {
-        if self.search.as_ref().is_some_and(|s| Some(s.pane) != self.focused_id()) {
-            self.search = None;
-            self.dirty = true;
+        if self.win.search.as_ref().is_some_and(|s| Some(s.pane) != self.focused_id()) {
+            self.win.search = None;
+            self.win.dirty = true;
         }
     }
 
     /// Sửa từ khoá hoặc nhảy kết quả, rồi cuộn tới kết quả đang chọn.
     fn update_search(&mut self, change: impl FnOnce(&mut Search) -> bool) {
-        let Some(search) = &mut self.search else { return };
+        let Some(search) = &mut self.win.search else { return };
         let Some(pane) = self.panes.get(&search.pane) else { return };
         let mut term = pane.term.lock();
         if change(search) {
@@ -741,7 +757,7 @@ impl App {
             search.scan(&term, true);
         }
         search.reveal(&mut term);
-        self.dirty = true;
+        self.win.dirty = true;
     }
 
     fn type_search(&mut self, text: &str) {
@@ -754,11 +770,11 @@ impl App {
 
     /// Phím gõ khi ô tìm kiếm đang mở. Trả về false nếu để phím tắt xử lý.
     fn search_key(&mut self, key: &Key, base: &Key, text: Option<&str>) -> bool {
-        if self.search.is_none() {
+        if self.win.search.is_none() {
             return false;
         }
         match key {
-            Key::Named(NamedKey::Escape) => self.search = None,
+            Key::Named(NamedKey::Escape) => self.win.search = None,
             Key::Named(NamedKey::Enter) => {
                 let older = !self.mods.shift_key();
                 self.update_search(|s| {
@@ -787,13 +803,13 @@ impl App {
                 }
             }
         }
-        self.dirty = true;
+        self.win.dirty = true;
         true
     }
 
     /// Đường chia nằm dưới con trỏ chuột.
     fn divider_at(&self, x: f32, y: f32) -> Option<Divider> {
-        let tab = self.tabs.get(self.active).filter(|t| !t.zoomed)?;
+        let tab = self.win.tabs.get(self.win.active).filter(|t| !t.zoomed)?;
         let slack = 4.0 * self.scale();
         tab.root.dividers(self.content_rect()).into_iter().find(|d| {
             let l = d.line;
@@ -802,16 +818,16 @@ impl App {
     }
 
     fn drag_divider(&mut self) {
-        let Some(drag) = &self.drag else { return };
-        let (at, start, extent, cell) = match &self.fonts {
-            Some(f) if drag.side_by_side => (self.mouse.0, drag.area.x, drag.area.w, f.cell_width),
-            Some(f) => (self.mouse.1, drag.area.y, drag.area.h, f.cell_height),
+        let Some(drag) = &self.win.drag else { return };
+        let (at, start, extent, cell) = match &self.win.fonts {
+            Some(f) if drag.side_by_side => (self.win.mouse.0, drag.area.x, drag.area.w, f.cell_width),
+            Some(f) => (self.win.mouse.1, drag.area.y, drag.area.h, f.cell_height),
             None => return,
         };
         // Mỗi bên chừa đủ chỗ cho vài ô chữ.
         let smallest = ((self.padding() * 2.0 + cell * 4.0) / extent.max(1.0)).min(0.5);
         let ratio = ((at - start) / extent.max(1.0)).clamp(smallest, 1.0 - smallest);
-        if let Some(tab) = self.tabs.get_mut(self.active) {
+        if let Some(tab) = self.win.tabs.get_mut(self.win.active) {
             tab.root.set_ratio(&drag.path, ratio);
             self.relayout();
         }
@@ -820,12 +836,12 @@ impl App {
     /// Liên kết dưới con trỏ chuột, chỉ khi đang giữ Ctrl (Cmd trên macOS).
     fn link_under_mouse(&self) -> Option<(u64, Link)> {
         let held = if cfg!(target_os = "macos") { self.mods.super_key() } else { self.mods.control_key() };
-        if !held || self.pressed.is_some() || self.drag.is_some() {
+        if !held || self.win.pressed.is_some() || self.win.drag.is_some() {
             return None;
         }
-        let (x, y) = self.mouse;
+        let (x, y) = self.win.mouse;
         let (id, rect) = self.pane_rects().into_iter().find(|(_, r)| r.contains(x, y))?;
-        let (pane, fonts) = (self.panes.get(&id)?, self.fonts.as_ref()?);
+        let (pane, fonts) = (self.panes.get(&id)?, self.win.fonts.as_ref()?);
         let fx = (x - rect.x - self.padding()) / fonts.cell_width;
         let fy = (y - rect.y - self.padding()) / fonts.cell_height;
         let (col, row) = (fx as usize, fy as usize);
@@ -839,9 +855,9 @@ impl App {
 
     fn update_link(&mut self) {
         let link = self.link_under_mouse();
-        if link != self.link {
-            self.link = link;
-            self.dirty = true;
+        if link != self.win.link {
+            self.win.link = link;
+            self.win.dirty = true;
         }
     }
 
@@ -871,7 +887,7 @@ impl App {
         let vi = self.config.window.language == "vi";
         let pick = |en: &'static str, v: &'static str| if vi { v } else { en };
         let shell = if shell.is_empty() { pick("system default", "mặc định của hệ thống") } else { shell.as_str() };
-        let gpu = self.gfx.as_ref().map(|g| g.renderer.gpu_name()).unwrap_or_default();
+        let gpu = self.win.gfx.as_ref().map(|g| g.renderer.gpu_name()).unwrap_or_default();
         let theme = if self.config.theme.is_empty() { "terminarus" } else { &self.config.theme };
         let primary = if cfg!(target_os = "macos") { "Cmd+T" } else { "Ctrl+Shift+T" };
         [
@@ -890,19 +906,19 @@ impl App {
     }
 
     fn dismiss_splash(&mut self) {
-        if let Some(s) = &mut self.splash {
+        if let Some(s) = &mut self.win.splash {
             s.dismiss();
-            self.dirty = true;
+            self.win.dirty = true;
         }
     }
 
     fn apply_background(&mut self) {
         let wanted = self.config.background.clone();
-        let Some(g) = &mut self.gfx else { return };
+        let Some(g) = &mut self.win.gfx else { return };
         // Chỉ đọc lại ảnh khi ảnh hoặc cách vẽ thực sự đổi.
-        let same = wanted.image == self.background.image
-            && wanted.blur == self.background.blur
-            && wanted.fit == self.background.fit;
+        let same = wanted.image == self.win.background.image
+            && wanted.blur == self.win.background.blur
+            && wanted.fit == self.win.background.fit;
         if !same || (!wanted.image.is_empty() && !g.renderer.has_background()) {
             let picture = match (!wanted.image.is_empty()).then(|| background::load(&wanted)) {
                 Some(Ok(p)) => Some(p),
@@ -914,8 +930,8 @@ impl App {
             };
             g.renderer.set_background(picture, &wanted.fit);
         }
-        self.background = wanted;
-        self.dirty = true;
+        self.win.background = wanted;
+        self.win.dirty = true;
     }
 
     fn choose_background(&mut self, image: Option<&str>) {
@@ -923,7 +939,7 @@ impl App {
             Ok(()) => self.reload(),
             Err(e) => self.error = Some(e),
         }
-        self.dirty = true;
+        self.win.dirty = true;
     }
 
     /// Mở hộp thoại ở luồng riêng để terminal vẫn chạy; kết quả về qua `PicturePicked`.
@@ -932,7 +948,7 @@ impl App {
             return;
         }
         let title = if self.config.window.language == "vi" { "Chọn ảnh nền" } else { "Choose a background image" };
-        let owner = match self.gfx.as_ref().and_then(|g| g.window.window_handle().ok()).map(|h| h.as_raw()) {
+        let owner = match self.win.gfx.as_ref().and_then(|g| g.window.window_handle().ok()).map(|h| h.as_raw()) {
             Some(RawWindowHandle::Win32(h)) => h.hwnd.get(),
             _ => 0,
         };
@@ -952,7 +968,7 @@ impl App {
             Ok(None) => {}
             Err(e) => self.error = Some(e),
         }
-        self.dirty = true;
+        self.win.dirty = true;
     }
 
     /// Thả file vào cửa sổ: giữ Shift + ảnh thì đặt làm nền, còn lại dán đường dẫn.
@@ -983,7 +999,7 @@ impl App {
             }
             Err(e) => self.error = Some(format!("Config error, keeping the previous config: {e}")),
         }
-        self.dirty = true;
+        self.win.dirty = true;
     }
 
     fn draw(&mut self) {
@@ -993,11 +1009,11 @@ impl App {
         let chrome = self.bar();
         let bar = chrome.height;
         let titles: Vec<String> = self
-            .tabs
+            .win.tabs
             .iter()
             .enumerate()
             .map(|(i, t)| {
-                if let Some((_, typed)) = self.renaming.as_ref().filter(|(tab, _)| *tab == i) {
+                if let Some((_, typed)) = self.win.renaming.as_ref().filter(|(tab, _)| *tab == i) {
                     return format!("{typed}_");
                 }
                 if let Some(name) = &t.name {
@@ -1007,40 +1023,40 @@ impl App {
                 if t.zoomed { format!("[zoom] {title}") } else { title }
             })
             .collect();
-        let target = chrome.tab_x(self.active);
-        let pill_x = match self.pill_x {
+        let target = chrome.tab_x(self.win.active);
+        let pill_x = match self.win.pill_x {
             Some(x) if (x - target).abs() > 0.5 => x + (target - x) * 0.28,
             _ => target,
         };
-        self.pill_x = Some(pill_x);
+        self.win.pill_x = Some(pill_x);
         let padding = self.padding();
         let smooth = if self.config.cursor.smooth { 0.35 } else { 1.0 };
         let content = self.content_rect();
         self.drop_stale_search();
         // Nội dung có thể vừa cuộn hoặc đổi dưới con trỏ.
-        self.link = self.link_under_mouse();
+        self.win.link = self.link_under_mouse();
         // Có chữ mới thì dò lại, nhưng không tự cuộn đi chỗ người dùng đang xem.
-        if let Some(search) = self.search.as_mut().filter(|s| s.stale) {
+        if let Some(search) = self.win.search.as_mut().filter(|s| s.stale) {
             if let Some(pane) = self.panes.get(&search.pane) {
                 search.scan(&pane.term.lock(), true);
             }
         }
-        if self.splash.as_ref().is_some_and(Splash::done) {
-            self.splash = None;
+        if self.win.splash.as_ref().is_some_and(Splash::done) {
+            self.win.splash = None;
         }
-        let (Some(gfx), Some(fonts)) = (self.gfx.as_mut(), self.fonts.as_mut()) else { return };
+        let (Some(gfx), Some(fonts)) = (self.win.gfx.as_mut(), self.win.fonts.as_mut()) else { return };
         let (renderer, theme) = (&mut gfx.renderer, &self.theme);
         renderer.begin(width, height);
         renderer.background(theme.bg, self.config.background.dim);
-        self.animating = pill_x != target;
+        self.win.animating = pill_x != target;
 
         for &(id, rect) in &rects {
             if let Some(pane) = self.panes.get_mut(&id) {
                 pane.acknowledge();
-                let focused = self.focused && focus == Some(id);
-                let marks = self.search.as_ref().filter(|s| s.pane == id);
-                let link = self.link.as_ref().filter(|(p, _)| *p == id).map(|(_, l)| &l.range);
-                self.animating |=
+                let focused = self.win.focused && focus == Some(id);
+                let marks = self.win.search.as_ref().filter(|s| s.pane == id);
+                let link = self.win.link.as_ref().filter(|(p, _)| *p == id).map(|(_, l)| &l.range);
+                self.win.animating |=
                     draw_pane(renderer, fonts, theme, pane, rect, padding, focused, self.blink_on, smooth, marks, link, id);
             }
         }
@@ -1048,13 +1064,13 @@ impl App {
         let head = focus.and_then(|id| self.panes.get(&id)).and_then(|p| p.cursor_box);
         match head.filter(|_| self.config.cursor.trail) {
             Some(head) => {
-                let trail = self.trail.get_or_insert_with(|| Trail::new(head));
+                let trail = self.win.trail.get_or_insert_with(|| Trail::new(head));
                 if let Some(tail) = trail.follow(head, fonts.cell_width * 1.5) {
                     renderer.polygon(&trail::outline(tail, head), theme.cursor, 0.6);
-                    self.animating = true;
+                    self.win.animating = true;
                 }
             }
-            None => self.trail = None,
+            None => self.win.trail = None,
         }
 
         // Đường phân ô, và vạch màu trên ô đang chọn khi có nhiều ô.
@@ -1074,7 +1090,7 @@ impl App {
         }
 
         // Ô tìm kiếm nổi ở góc trên phải của ô đang tìm.
-        if let Some(s) = &self.search {
+        if let Some(s) = &self.win.search {
             if let Some(&(_, r)) = rects.iter().find(|(id, _)| *id == s.pane) {
                 let (cw, ch) = (fonts.cell_width, fonts.cell_height);
                 let margin = (ch * 0.4).round();
@@ -1107,7 +1123,7 @@ impl App {
         }
 
         // Địa chỉ thật ở góc dưới trái, để biết sẽ mở gì trước khi nhấp.
-        if let Some((_, link)) = &self.link {
+        if let Some((_, link)) = &self.win.link {
             let (cw, ch) = (fonts.cell_width, fonts.cell_height);
             let max = ((width as f32 / cw) as usize).saturating_sub(4);
             let w = (link.url.chars().count().min(max) as f32 + 2.0) * cw;
@@ -1134,15 +1150,15 @@ impl App {
             draw_text(renderer, fonts, label, x + cw, y + ((h - ch) / 2.0).round(), label.len(), theme.bg, true);
         }
 
-        if let Some(splash) = &self.splash {
+        if let Some(splash) = &self.win.splash {
             splash.draw(renderer, fonts, theme, content);
-            self.animating |= splash.moving();
+            self.win.animating |= splash.moving();
         }
 
         if bar > 0.0 {
             // Lớp phủ nhẹ để thanh tách khỏi nội dung mà vẫn thấy nền mờ.
             renderer.rect(0.0, 0.0, width as f32, bar, theme.bar, 0.25);
-            chrome.draw(renderer, fonts, theme, &titles, self.active, pill_x, self.hover, self.focused);
+            chrome.draw(renderer, fonts, theme, &titles, self.win.active, pill_x, self.win.hover, self.win.focused);
             if self.awake.is_some() {
                 let x = width as f32 - fonts.cell_width * 7.0;
                 let y = ((bar - fonts.cell_height) / 2.0).round();
@@ -1150,7 +1166,7 @@ impl App {
             }
         }
 
-        if let Some((message, _)) = &self.notice {
+        if let Some((message, _)) = &self.win.notice {
             let (cw, ch) = (fonts.cell_width, fonts.cell_height);
             let max = ((width as f32 / cw) as usize).saturating_sub(6);
             // Chữ rộng gấp đôi (CJK) có thể dài hơn khung, chấp nhận.
@@ -1171,11 +1187,11 @@ impl App {
             draw_text(renderer, fonts, error, fonts.cell_width, y + fonts.cell_height * 0.25, max.saturating_sub(2), theme.fg, false);
         }
 
-        if let Some(menu) = &self.menu {
+        if let Some(menu) = &self.win.menu {
             menu.draw(renderer, fonts, theme, (width, height));
         }
 
-        if let Some(confirm) = &self.confirm {
+        if let Some(confirm) = &self.win.confirm {
             confirm.draw(renderer, fonts, theme, (width, height), self.config.window.language == "vi");
         }
 
@@ -1188,7 +1204,7 @@ impl App {
             }
         }
         let _ = gfx.surface.swap_buffers(&gfx.context);
-        self.dirty = false;
+        self.win.dirty = false;
     }
 
     /// Ô (cột, dòng) trong khung nhìn của pane đang chọn, kèm nửa trái/phải.
@@ -1196,7 +1212,7 @@ impl App {
         let id = self.focused_id()?;
         let rect = self.pane_rects().into_iter().find(|(p, _)| *p == id)?.1;
         let pane = self.panes.get(&id)?;
-        let fonts = self.fonts.as_ref()?;
+        let fonts = self.win.fonts.as_ref()?;
         let fx = ((x - rect.x - self.padding()) / fonts.cell_width).max(0.0);
         let fy = ((y - rect.y - self.padding()) / fonts.cell_height).max(0.0);
         let side = if fx.fract() < 0.5 && (fx as usize) < pane.size.cols { Side::Left } else { Side::Right };
@@ -1214,7 +1230,7 @@ impl App {
     }
 
     fn report_mouse(&mut self, code: u8, pressed: bool) {
-        let Some((col, row, _)) = self.cell_at(self.mouse.0, self.mouse.1) else { return };
+        let Some((col, row, _)) = self.cell_at(self.win.mouse.0, self.win.mouse.1) else { return };
         let sgr = self.mode().contains(TermMode::SGR_MOUSE);
         let code = code + 4 * self.mods.shift_key() as u8 + 8 * self.mods.alt_key() as u8 + 16 * self.mods.control_key() as u8;
         let bytes = if sgr {
@@ -1231,7 +1247,7 @@ impl App {
     }
 
     fn mouse_down(&mut self, el: &ActiveEventLoop, button: MouseButton) {
-        let (x, y) = self.mouse;
+        let (x, y) = self.win.mouse;
         if self.confirm_click(el) {
             return;
         }
@@ -1243,7 +1259,7 @@ impl App {
             self.finish_rename();
         }
         if button == MouseButton::Left {
-            if let (Some(direction), Some(g)) = (self.edge(x, y), &self.gfx) {
+            if let (Some(direction), Some(g)) = (self.edge(x, y), &self.win.gfx) {
                 let _ = g.window.drag_resize_window(direction);
                 return;
             }
@@ -1255,31 +1271,31 @@ impl App {
         if button == MouseButton::Left {
             if let Some(d) = self.divider_at(x, y) {
                 // Nhấp đúp vào đường chia: trả về chia đôi.
-                if self.divider_click.elapsed() < Duration::from_millis(400) {
-                    self.tabs[self.active].root.set_ratio(&d.path, 0.5);
+                if self.win.divider_click.elapsed() < Duration::from_millis(400) {
+                    self.win.tabs[self.win.active].root.set_ratio(&d.path, 0.5);
                     self.relayout();
                 } else {
-                    self.drag = Some(Drag { path: d.path, side_by_side: d.side_by_side, area: d.area });
+                    self.win.drag = Some(Drag { path: d.path, side_by_side: d.side_by_side, area: d.area });
                 }
-                self.divider_click = Instant::now();
+                self.win.divider_click = Instant::now();
                 return;
             }
         }
         if let Some((id, _)) = self.pane_rects().into_iter().find(|(_, r)| r.contains(x, y)) {
-            self.tabs[self.active].focus = id;
-            self.dirty = true;
+            self.win.tabs[self.win.active].focus = id;
+            self.win.dirty = true;
         }
         if button == MouseButton::Left {
             if let Some((_, link)) = self.link_under_mouse() {
                 if let Err(e) = links::open(&link.url) {
                     self.error = Some(format!("cannot open link: {e}"));
-                    self.dirty = true;
+                    self.win.dirty = true;
                 }
                 return;
             }
         }
         self.drop_stale_search();
-        self.pressed = Some(button);
+        self.win.pressed = Some(button);
         if self.mouse_grabbed() {
             let code = match button {
                 MouseButton::Left => 0,
@@ -1294,9 +1310,9 @@ impl App {
             MouseButton::Left => {
                 let Some((col, row, side)) = self.cell_at(x, y) else { return };
                 let Some(point) = self.grid_point(col, row) else { return };
-                let (at, count) = self.last_click;
+                let (at, count) = self.win.last_click;
                 let count = if at.elapsed() < Duration::from_millis(400) { count % 3 + 1 } else { 1 };
-                self.last_click = (Instant::now(), count);
+                self.win.last_click = (Instant::now(), count);
                 let kind = match count {
                     2 => SelectionType::Semantic,
                     3 => SelectionType::Lines,
@@ -1306,8 +1322,8 @@ impl App {
                 if let Some(p) = self.focused_pane() {
                     p.term.lock().selection = Some(Selection::new(kind, point, side));
                 }
-                self.selecting = true;
-                self.dirty = true;
+                self.win.selecting = true;
+                self.win.dirty = true;
             }
             // Chuột phải: có vùng chọn thì chép, không thì dán.
             MouseButton::Right => {
@@ -1322,7 +1338,7 @@ impl App {
     }
 
     fn bar_down(&mut self, el: &ActiveEventLoop, button: MouseButton) {
-        let hit = self.bar().hit(self.mouse.0, self.mouse.1);
+        let hit = self.bar().hit(self.win.mouse.0, self.win.mouse.1);
         if button == MouseButton::Middle {
             if let Hit::Tab(i) = hit {
                 self.request_close(el, Closing::Tab(i));
@@ -1331,8 +1347,8 @@ impl App {
         }
         if button == MouseButton::Right {
             match hit {
-                Hit::NewTab => self.open_profile_menu(self.mouse.0, self.bar_height()),
-                Hit::Tab(i) if i < self.tabs.len() => self.open_tab_menu(i, self.mouse.0, self.bar_height()),
+                Hit::NewTab => self.open_profile_menu(self.win.mouse.0, self.bar_height()),
+                Hit::Tab(i) if i < self.win.tabs.len() => self.open_tab_menu(i, self.win.mouse.0, self.bar_height()),
                 _ => {}
             }
             return;
@@ -1346,47 +1362,47 @@ impl App {
         match hit {
             Hit::Close => self.request_close(el, Closing::Window),
             Hit::Minimize => {
-                if let Some(g) = &self.gfx {
+                if let Some(g) = &self.win.gfx {
                     g.window.set_minimized(true);
                 }
             }
             Hit::Maximize => self.toggle_maximize(),
             Hit::Tab(i) => {
-                if self.renaming.as_ref().is_some_and(|(tab, _)| *tab != i) {
+                if self.win.renaming.as_ref().is_some_and(|(tab, _)| *tab != i) {
                     self.finish_rename();
                 }
                 self.press_tab(i);
             }
             Hit::NewTab => self.new_tab(),
             Hit::Drag => {
-                if self.bar_click.elapsed() < Duration::from_millis(400) {
+                if self.win.bar_click.elapsed() < Duration::from_millis(400) {
                     self.toggle_maximize();
-                } else if let Some(g) = &self.gfx {
+                } else if let Some(g) = &self.win.gfx {
                     let _ = g.window.drag_window();
                 }
-                self.bar_click = Instant::now();
+                self.win.bar_click = Instant::now();
             }
         }
     }
 
     fn toggle_maximize(&self) {
-        if let Some(g) = &self.gfx {
+        if let Some(g) = &self.win.gfx {
             g.window.set_maximized(!g.window.is_maximized());
         }
     }
 
     /// Cập nhật trạng thái rê chuột trên thanh và hình con trỏ.
     fn hover(&mut self) {
-        let (x, y) = self.mouse;
+        let (x, y) = self.win.mouse;
         let edge = self.edge(x, y);
         let hover = (edge.is_none() && y < self.bar_height()).then(|| self.bar().hit(x, y));
-        let divider = self.drag.as_ref().map(|d| d.side_by_side).or_else(|| {
-            (edge.is_none() && hover.is_none() && self.pressed.is_none())
+        let divider = self.win.drag.as_ref().map(|d| d.side_by_side).or_else(|| {
+            (edge.is_none() && hover.is_none() && self.win.pressed.is_none())
                 .then(|| self.divider_at(x, y).map(|d| d.side_by_side))
                 .flatten()
         });
         let link = edge.is_none() && hover.is_none() && self.link_under_mouse().is_some();
-        if let Some(g) = &self.gfx {
+        if let Some(g) = &self.win.gfx {
             g.window.set_cursor(match edge {
                 Some(d) => CursorIcon::from(d),
                 None if divider == Some(true) => CursorIcon::ColResize,
@@ -1396,25 +1412,25 @@ impl App {
                 None => CursorIcon::Text,
             });
         }
-        if hover != self.hover {
-            self.hover = hover;
-            self.dirty = true;
+        if hover != self.win.hover {
+            self.win.hover = hover;
+            self.win.dirty = true;
         }
     }
 
     fn mouse_up(&mut self, button: MouseButton) {
         if button == MouseButton::Left {
-            self.tab_drag = None;
+            self.win.tab_drag = None;
         }
-        if button == MouseButton::Left && self.drag.take().is_some() {
+        if button == MouseButton::Left && self.win.drag.take().is_some() {
             return;
         }
-        if self.selecting && button == MouseButton::Left {
-            self.selecting = false;
+        if self.win.selecting && button == MouseButton::Left {
+            self.win.selecting = false;
             if self.config.selection.copy_on_select {
                 self.copy();
             }
-        } else if self.pressed == Some(button) && self.mouse_grabbed() {
+        } else if self.win.pressed == Some(button) && self.mouse_grabbed() {
             let code = match button {
                 MouseButton::Left => 0,
                 MouseButton::Middle => 1,
@@ -1423,23 +1439,23 @@ impl App {
             };
             self.report_mouse(code, false);
         }
-        self.pressed = None;
+        self.win.pressed = None;
     }
 
     fn mouse_move(&mut self) {
-        let Some((col, row, side)) = self.cell_at(self.mouse.0, self.mouse.1) else { return };
-        if self.selecting {
+        let Some((col, row, side)) = self.cell_at(self.win.mouse.0, self.win.mouse.1) else { return };
+        if self.win.selecting {
             let Some(point) = self.grid_point(col, row) else { return };
             if let Some(p) = self.focused_pane() {
                 if let Some(s) = p.term.lock().selection.as_mut() {
                     s.update(point, side);
                 }
             }
-            self.dirty = true;
-        } else if self.mouse_grabbed() && self.reported_cell != (col, row) {
-            self.reported_cell = (col, row);
+            self.win.dirty = true;
+        } else if self.mouse_grabbed() && self.win.reported_cell != (col, row) {
+            self.win.reported_cell = (col, row);
             let mode = self.mode();
-            match self.pressed {
+            match self.win.pressed {
                 Some(MouseButton::Left) if mode.intersects(TermMode::MOUSE_DRAG | TermMode::MOUSE_MOTION) => {
                     self.report_mouse(32, true)
                 }
@@ -1450,16 +1466,16 @@ impl App {
     }
 
     fn wheel(&mut self, delta: MouseScrollDelta) {
-        let ch = self.fonts.as_ref().map_or(16.0, |f| f.cell_height);
-        self.scroll_rest += match delta {
+        let ch = self.win.fonts.as_ref().map_or(16.0, |f| f.cell_height);
+        self.win.scroll_rest += match delta {
             MouseScrollDelta::LineDelta(_, y) => y * 3.0,
             MouseScrollDelta::PixelDelta(p) => p.y as f32 / ch,
         };
-        let lines = self.scroll_rest.trunc() as i32;
+        let lines = self.win.scroll_rest.trunc() as i32;
         if lines == 0 {
             return;
         }
-        self.scroll_rest -= lines as f32;
+        self.win.scroll_rest -= lines as f32;
         let mode = self.mode();
         if self.mouse_grabbed() {
             for _ in 0..lines.abs() {
@@ -1479,18 +1495,18 @@ impl App {
         let Some(pane) = self.panes.get_mut(&id) else { return };
         match event {
             Event::Wakeup | Event::MouseCursorDirty | Event::CursorBlinkingChange => {
-                if let Some(s) = self.search.as_mut().filter(|s| s.pane == id) {
+                if let Some(s) = self.win.search.as_mut().filter(|s| s.pane == id) {
                     s.stale = true;
                 }
-                self.dirty = true;
+                self.win.dirty = true;
             }
             Event::Title(t) => {
                 pane.title = t;
-                self.dirty = true;
+                self.win.dirty = true;
             }
             Event::ResetTitle => {
                 pane.title.clear();
-                self.dirty = true;
+                self.win.dirty = true;
             }
             Event::PtyWrite(text) => pane.write(text.into_bytes()),
             Event::ColorRequest(i, format) => {
@@ -1571,7 +1587,7 @@ fn platform_window(attributes: WindowAttributes, glass: bool, blur: bool) -> Win
 
 impl ApplicationHandler<UserEvent> for App {
     fn resumed(&mut self, el: &ActiveEventLoop) {
-        if self.gfx.is_none() {
+        if self.win.gfx.is_none() {
             if let Err(e) = self.create_window(el) {
                 self.failure = Some(e);
                 el.exit();
@@ -1600,7 +1616,7 @@ impl ApplicationHandler<UserEvent> for App {
             WindowEvent::DroppedFile(path) => self.dropped(path),
             WindowEvent::Resized(size) => {
                 if let (Some(g), Some(w), Some(h)) =
-                    (&self.gfx, NonZeroU32::new(size.width), NonZeroU32::new(size.height))
+                    (&self.win.gfx, NonZeroU32::new(size.width), NonZeroU32::new(size.height))
                 {
                     debug_assert!(g.context.is_current());
                     g.surface.resize(&g.context, w, h);
@@ -1610,8 +1626,8 @@ impl ApplicationHandler<UserEvent> for App {
             WindowEvent::ScaleFactorChanged { .. } => self.rebuild_fonts(),
             WindowEvent::RedrawRequested => self.draw(),
             WindowEvent::Focused(f) => {
-                self.focused = f || self.options.screenshot.is_some();
-                self.dirty = true;
+                self.win.focused = f || self.options.screenshot.is_some();
+                self.win.dirty = true;
                 if self.mode().contains(TermMode::FOCUS_IN_OUT) {
                     if let Some(p) = self.focused_pane() {
                         p.write(if f { &b"\x1b[I"[..] } else { &b"\x1b[O"[..] });
@@ -1652,36 +1668,36 @@ impl ApplicationHandler<UserEvent> for App {
                         drop(term);
                         p.write(bytes);
                     }
-                    self.dirty = true;
+                    self.win.dirty = true;
                 }
             }
             WindowEvent::Ime(Ime::Commit(text)) => {
-                if self.confirm.is_some() {
+                if self.win.confirm.is_some() {
                     return;
                 }
-                if self.renaming.is_some() {
+                if self.win.renaming.is_some() {
                     self.type_name(&text);
-                } else if self.search.is_some() {
+                } else if self.win.search.is_some() {
                     self.type_search(&text);
                 } else if let Some(p) = self.focused_pane() {
                     p.write(text.into_bytes());
                 }
             }
             WindowEvent::CursorMoved { position, .. } => {
-                self.mouse = (position.x as f32, position.y as f32);
+                self.win.mouse = (position.x as f32, position.y as f32);
                 if self.confirm_hover() {
                     return;
                 }
-                if self.menu.is_some() {
+                if self.win.menu.is_some() {
                     self.menu_hover();
                     return;
                 }
                 self.drag_tab();
                 self.hover();
                 self.update_link();
-                if self.drag.is_some() {
+                if self.win.drag.is_some() {
                     self.drag_divider();
-                } else if self.pressed.is_some() || self.hover.is_none() {
+                } else if self.win.pressed.is_some() || self.win.hover.is_none() {
                     self.mouse_move();
                 }
             }
@@ -1695,8 +1711,8 @@ impl ApplicationHandler<UserEvent> for App {
                 self.wheel(delta);
             }
             WindowEvent::CursorLeft { .. } => {
-                self.hover = None;
-                self.dirty = true;
+                self.win.hover = None;
+                self.win.dirty = true;
             }
             _ => {}
         }
@@ -1707,12 +1723,12 @@ impl ApplicationHandler<UserEvent> for App {
         let mut wake: Option<Instant> = None;
         let mut sooner = |t: Instant| wake = Some(wake.map_or(t, |w| w.min(t)));
 
-        let blinking = self.focused && self.focused_pane().is_some_and(|p| p.term.lock().cursor_style().blinking);
+        let blinking = self.win.focused && self.focused_pane().is_some_and(|p| p.term.lock().cursor_style().blinking);
         if blinking {
             if now >= self.blink_at {
                 self.blink_on = !self.blink_on;
                 self.blink_at = now + BLINK;
-                self.dirty = true;
+                self.win.dirty = true;
             }
             sooner(self.blink_at);
         } else {
@@ -1764,20 +1780,20 @@ impl ApplicationHandler<UserEvent> for App {
             sooner(due);
         }
 
-        if let Some(s) = &self.splash {
+        if let Some(s) = &self.win.splash {
             if s.moving() {
-                self.animating = true;
+                self.win.animating = true;
             } else {
                 sooner(s.next_change());
             }
         }
 
-        if self.animating {
+        if self.win.animating {
             sooner(now + FRAME);
-            self.dirty = true;
+            self.win.dirty = true;
         }
-        if self.dirty {
-            if let Some(g) = &self.gfx {
+        if self.win.dirty {
+            if let Some(g) = &self.win.gfx {
                 g.window.request_redraw();
             }
         }

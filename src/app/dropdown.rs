@@ -40,11 +40,11 @@ impl App {
     }
 
     pub(super) fn summon(&mut self) {
-        let Some(g) = &self.gfx else { return };
+        let Some(g) = &self.win.gfx else { return };
         let window = &g.window;
-        if self.dropped_down && self.focused && window.is_visible() != Some(false) {
+        if self.win.dropped_down && self.win.focused && window.is_visible() != Some(false) {
             window.set_visible(false);
-            self.focused = false;
+            self.win.focused = false;
             return;
         }
         let Some(monitor) = window.current_monitor().or_else(|| window.primary_monitor()) else { return };
@@ -57,22 +57,22 @@ impl App {
         let _ = window.request_inner_size(PhysicalSize::new(screen.width, height));
         window.set_visible(true);
         window.focus_window();
-        self.slide = Some(Slide { start: Instant::now(), x: origin.x, y: origin.y, height: height as i32 });
-        self.dropped_down = true;
-        self.dirty = true;
+        self.win.slide = Some(Slide { start: Instant::now(), x: origin.x, y: origin.y, height: height as i32 });
+        self.win.dropped_down = true;
+        self.win.dirty = true;
     }
 
     /// Một bước trượt; trả về true nếu còn phải trượt tiếp.
     pub(super) fn step_slide(&mut self) -> bool {
-        let (Some(slide), Some(g)) = (&self.slide, &self.gfx) else { return false };
+        let (Some(slide), Some(g)) = (&self.win.slide, &self.win.gfx) else { return false };
         let t = (slide.start.elapsed().as_secs_f32() / SLIDE.as_secs_f32()).min(1.0);
         // Chậm dần khi gần tới nơi.
         let left = (1.0 - t).powi(3);
         let y = slide.y - (slide.height as f32 * left) as i32;
         g.window.set_outer_position(PhysicalPosition::new(slide.x, y));
         if t >= 1.0 {
-            self.slide = None;
+            self.win.slide = None;
         }
-        self.slide.is_some()
+        self.win.slide.is_some()
     }
 }

@@ -22,13 +22,13 @@ impl App {
         }
         term.toggle_vi_mode();
         drop(term);
-        self.search = None;
-        self.dirty = true;
+        self.win.search = None;
+        self.win.dirty = true;
     }
 
     /// Phím khi đang ở chế độ chép. Trả về false nếu để phím tắt xử lý.
     pub(super) fn copy_mode_key(&mut self, key: &Key, base: &Key) -> bool {
-        if !self.copying() || self.search.is_some() || self.keymap_has_chord(base) {
+        if !self.copying() || self.win.search.is_some() || self.keymap_has_chord(base) {
             return false;
         }
         let ctrl = self.mods.control_key();
@@ -125,7 +125,7 @@ impl App {
             return true;
         }
         drop(term);
-        self.dirty = true;
+        self.win.dirty = true;
         true
     }
 

@@ -65,11 +65,11 @@ impl App {
         if !self.config.window.confirm_close {
             return self.close_now(el, target);
         }
-        self.confirm = Some(Confirm { target, ok: true });
-        self.menu = None;
-        self.dirty = true;
+        self.win.confirm = Some(Confirm { target, ok: true });
+        self.win.menu = None;
+        self.win.dirty = true;
         // Đóng từ thanh tác vụ lúc đang thu nhỏ thì phải hiện ra mới trả lời được.
-        if let Some(g) = &self.gfx {
+        if let Some(g) = &self.win.gfx {
             g.window.set_minimized(false);
             g.window.focus_window();
         }
@@ -80,7 +80,7 @@ impl App {
             Closing::Window => el.exit(),
             Closing::Pane(id) => self.close_pane(el, id),
             Closing::Tab(i) => {
-                for id in self.tabs.get(i).map(|t| t.root.leaves()).unwrap_or_default() {
+                for id in self.win.tabs.get(i).map(|t| t.root.leaves()).unwrap_or_default() {
                     self.close_pane(el, id);
                 }
             }
@@ -88,8 +88,8 @@ impl App {
     }
 
     fn answer_confirm(&mut self, el: &ActiveEventLoop, ok: bool) {
-        self.dirty = true;
-        if let Some(c) = self.confirm.take() {
+        self.win.dirty = true;
+        if let Some(c) = self.win.confirm.take() {
             if ok {
                 self.close_now(el, c.target);
             }
@@ -100,7 +100,7 @@ impl App {
 
     /// Khi hộp thoại đang mở thì mọi phím thuộc về nó.
     pub(super) fn confirm_key(&mut self, el: &ActiveEventLoop, key: &Key) -> bool {
-        let Some(confirm) = &mut self.confirm else { return false };
+        let Some(confirm) = &mut self.win.confirm else { return false };
         match key {
             Key::Named(NamedKey::Enter) => {
                 let ok = confirm.ok;
@@ -110,19 +110,19 @@ impl App {
             Key::Named(NamedKey::Tab | NamedKey::ArrowLeft | NamedKey::ArrowRight) => confirm.ok = !confirm.ok,
             _ => {}
         }
-        self.dirty = true;
+        self.win.dirty = true;
         true
     }
 
     /// Rê chuột khi hộp thoại đang mở: bàn tay trên hai nút, mũi tên ở chỗ khác.
     pub(super) fn confirm_hover(&mut self) -> bool {
-        if self.confirm.is_none() {
+        if self.win.confirm.is_none() {
             return false;
         }
-        if let (Some(fonts), Some(g)) = (&self.fonts, &self.gfx) {
+        if let (Some(fonts), Some(g)) = (&self.win.fonts, &self.win.gfx) {
             let (w, h) = self.window_size();
             let [_, cancel, ok] = frames((w as f32, h as f32), fonts.cell_width, fonts.cell_height);
-            let (x, y) = self.mouse;
+            let (x, y) = self.win.mouse;
             let over = cancel.contains(x, y) || ok.contains(x, y);
             g.window.set_cursor(if over { CursorIcon::Pointer } else { CursorIcon::Default });
         }
@@ -131,13 +131,13 @@ impl App {
 
     /// Chuột khi hộp thoại đang mở: chỉ hai nút có tác dụng.
     pub(super) fn confirm_click(&mut self, el: &ActiveEventLoop) -> bool {
-        if self.confirm.is_none() {
+        if self.win.confirm.is_none() {
             return false;
         }
-        let Some(fonts) = &self.fonts else { return true };
+        let Some(fonts) = &self.win.fonts else { return true };
         let (w, h) = self.window_size();
         let [_, cancel, ok] = frames((w as f32, h as f32), fonts.cell_width, fonts.cell_height);
-        let (x, y) = self.mouse;
+        let (x, y) = self.win.mouse;
         if ok.contains(x, y) {
             self.answer_confirm(el, true);
         } else if cancel.contains(x, y) {
