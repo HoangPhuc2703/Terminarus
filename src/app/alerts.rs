@@ -4,6 +4,7 @@ use std::time::{Duration, Instant};
 use winit::window::UserAttentionType;
 
 use super::App;
+use crate::sound;
 
 impl App {
     /// Người dùng vừa bấm Enter trong ô: bắt đầu tính giờ.
@@ -24,6 +25,11 @@ impl App {
             return false;
         }
         self.alerts.insert(id);
+        // Chuông dồn dập chỉ kêu một lần mỗi giây.
+        if self.sounded.is_none_or(|t| t.elapsed() >= Duration::from_secs(1)) {
+            self.sounded = Some(Instant::now());
+            sound::play(&self.config.notify.sound);
+        }
         if let Some(g) = &self.win.gfx {
             g.window.request_user_attention(Some(UserAttentionType::Informational));
         }

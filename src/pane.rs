@@ -24,6 +24,7 @@ pub enum UserEvent {
     ConfigChanged,
     /// Hộp thoại chọn ảnh vừa đóng.
     PicturePicked(Result<Option<std::path::PathBuf>, String>),
+    SoundPicked(Result<Option<std::path::PathBuf>, String>),
     /// Phím tắt toàn hệ thống vừa được bấm.
     Summon,
     /// Shell trong ô báo thư mục đang đứng.

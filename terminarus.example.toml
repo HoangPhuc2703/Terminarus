@@ -61,6 +61,7 @@ always_show = true
 [notify]
 bell = true
 after = 10
+sound = "default"   # default | off | path to a WAV or MP3 file
 
 [selection]
 copy_on_select = false

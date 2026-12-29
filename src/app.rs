@@ -191,6 +191,8 @@ pub struct App {
     others: Vec<Win>,
     /// Ô đang chờ người dùng ngó tới.
     alerts: HashSet<u64>,
+    /// Lần phát âm báo gần nhất.
+    sounded: Option<Instant>,
     store: Option<session::Store>,
     save_at: Instant,
     config: Config,
@@ -232,6 +234,7 @@ impl App {
             win: Win::new(),
             others: Vec::new(),
             alerts: HashSet::new(),
+            sounded: None,
             store: None,
             save_at: Instant::now() + BLINK,
             config,
@@ -991,6 +994,45 @@ impl App {
         });
     }
 
+    pub(super) fn pick_sound(&mut self) {
+        if std::mem::replace(&mut self.picking, true) {
+            return;
+        }
+        let title = if self.config.window.language == "vi" { "Chọn âm báo" } else { "Choose a sound" };
+        let owner = match self.win.gfx.as_ref().and_then(|g| g.window.window_handle().ok()).map(|h| h.as_raw()) {
+            Some(RawWindowHandle::Win32(h)) => h.hwnd.get(),
+            _ => 0,
+        };
+        let proxy = self.proxy.clone();
+        std::thread::spawn(move || {
+            let _ = proxy.send_event(UserEvent::SoundPicked(crate::dialog::pick_sound(owner, title)));
+        });
+    }
+
+    fn sound_picked(&mut self, result: Result<Option<PathBuf>, String>) {
+        self.picking = false;
+        let failed = match result {
+            Ok(Some(path)) => match path.to_str() {
+                Some(text) if crate::sound::is_sound(&path) => {
+                    let value = Some(text.into());
+                    let saved = background::save_value(&self.options.config_path, "notify", "sound", value);
+                    if saved.is_ok() {
+                        self.reload();
+                        crate::sound::play(text);
+                    }
+                    saved.err()
+                }
+                _ => Some("choose a WAV or MP3 file".into()),
+            },
+            Ok(None) => None,
+            Err(e) => Some(e),
+        };
+        if failed.is_some() {
+            self.error = failed;
+        }
+        self.win.dirty = true;
+    }
+
     fn picture_picked(&mut self, result: Result<Option<PathBuf>, String>) {
         self.picking = false;
         match result {
@@ -1655,6 +1697,7 @@ impl ApplicationHandler<UserEvent> for App {
             }
             UserEvent::ConfigChanged => self.reload(),
             UserEvent::PicturePicked(result) => self.picture_picked(result),
+            UserEvent::SoundPicked(result) => self.sound_picked(result),
             UserEvent::Directory(id, path) => {
                 if let Some(p) = self.panes.get_mut(&id) {
                     p.directory = Some(path);

@@ -50,11 +50,13 @@ pub struct NotifyConfig {
     pub bell: bool,
     /// Lệnh chạy lâu hơn ngần này giây thì báo khi xong; 0 = tắt.
     pub after: u64,
+    /// "default" | "off" | đường dẫn file WAV/MP3.
+    pub sound: String,
 }
 
 impl Default for NotifyConfig {
     fn default() -> Self {
-        Self { bell: true, after: 10 }
+        Self { bell: true, after: 10, sound: "default".into() }
     }
 }
 
