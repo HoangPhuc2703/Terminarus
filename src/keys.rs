@@ -37,6 +37,7 @@ pub enum Action {
     PrevPrompt,
     NextPrompt,
     CopyOutput,
+    DetachTab,
     NewWindow,
 }
 
@@ -74,6 +75,7 @@ fn action(name: &str) -> Result<Option<Action>, String> {
         "prev_prompt" => PrevPrompt,
         "next_prompt" => NextPrompt,
         "copy_output" => CopyOutput,
+        "detach_tab" => DetachTab,
         "new_window" => NewWindow,
         _ => match name.strip_prefix("tab_").and_then(|n| n.parse::<usize>().ok()) {
             Some(n @ 1..=9) => Tab(n - 1),
@@ -169,6 +171,7 @@ impl Keymap {
             ("ctrl+shift+up", "prev_prompt"),
             ("ctrl+shift+down", "next_prompt"),
             ("ctrl+shift+g", "copy_output"),
+            ("ctrl+shift+d", "detach_tab"),
             ("ctrl+shift+m", "new_window"),
         ];
         if cfg!(windows) {

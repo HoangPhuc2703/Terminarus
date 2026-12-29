@@ -17,6 +17,7 @@ use crate::view::{draw_text, mix};
 pub enum Choice {
     NewTab(Profile),
     Rename(usize),
+    Detach(usize),
     Close(usize),
 }
 
@@ -87,7 +88,13 @@ impl App {
         let vi = self.config.window.language == "vi";
         let rename = if vi { "Đổi tên tab" } else { "Rename tab" };
         let close = if vi { "Đóng tab" } else { "Close tab" };
-        self.open_menu(x, y, vec![(rename.into(), Choice::Rename(tab)), (close.into(), Choice::Close(tab))]);
+        let detach = if vi { "Tách ra cửa sổ mới" } else { "Move to new window" };
+        let mut items = vec![(rename.into(), Choice::Rename(tab))];
+        if self.win.tabs.len() > 1 {
+            items.push((detach.into(), Choice::Detach(tab)));
+        }
+        items.push((close.into(), Choice::Close(tab)));
+        self.open_menu(x, y, items);
     }
 
     fn open_menu(&mut self, x: f32, y: f32, items: Vec<(String, Choice)>) {
@@ -105,6 +112,7 @@ impl App {
         match menu.items.swap_remove(index).1 {
             Choice::NewTab(profile) => self.new_tab_with(Some(profile)),
             Choice::Rename(tab) => self.start_rename(tab),
+            Choice::Detach(tab) => self.detach_tab(el, tab),
             Choice::Close(tab) => self.request_close(el, Closing::Tab(tab)),
         }
     }

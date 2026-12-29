@@ -104,6 +104,27 @@ impl App {
         self.relayout();
     }
 
+    /// Chuyển một tab sang cửa sổ riêng.
+    pub(super) fn detach_tab(&mut self, el: &ActiveEventLoop, i: usize) {
+        if self.win.tabs.len() < 2 || i >= self.win.tabs.len() || !self.open_window(el) {
+            return;
+        }
+        let source = self.others.len() - 1;
+        self.switch(source);
+        let tab = self.win.tabs.remove(i);
+        if self.win.active > i || self.win.active >= self.win.tabs.len() {
+            self.win.active = self.win.active.saturating_sub(1);
+        }
+        self.win.drag = None;
+        self.win.tab_drag = None;
+        self.win.search = None;
+        self.win.pressed = None;
+        self.relayout();
+        self.switch(source);
+        self.push_tab(tab);
+        self.show_window();
+    }
+
     /// Đóng cửa sổ đang chọn; cửa sổ cuối cùng thì thoát.
     pub(super) fn close_window(&mut self, el: &ActiveEventLoop) {
         let Some(next) = self.others.pop() else {

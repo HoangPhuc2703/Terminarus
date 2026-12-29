@@ -715,6 +715,7 @@ impl App {
                 }
             }
             Action::OpenConfig => self.open_config(),
+            Action::DetachTab => self.detach_tab(el, self.win.active),
             Action::NewWindow => self.new_window(el),
             Action::ClearBackground => self.choose_background(None),
             Action::ChooseBackground => self.pick_background(),
@@ -1434,9 +1435,16 @@ impl App {
         }
     }
 
-    fn mouse_up(&mut self, button: MouseButton) {
+    fn mouse_up(&mut self, el: &ActiveEventLoop, button: MouseButton) {
         if button == MouseButton::Left {
-            self.win.tab_drag = None;
+            // Kéo tab ra khỏi thanh thì tách thành cửa sổ riêng.
+            if let Some(tab) = self.win.tab_drag.take() {
+                let ((x, y), (w, _)) = (self.win.mouse, self.window_size());
+                if x < 0.0 || x > w as f32 || y < 0.0 || y > self.bar_height() * 3.0 {
+                    self.detach_tab(el, tab);
+                    return;
+                }
+            }
         }
         if button == MouseButton::Left && self.win.drag.take().is_some() {
             return;
@@ -1728,7 +1736,7 @@ impl ApplicationHandler<UserEvent> for App {
                 self.dismiss_splash();
                 self.mouse_down(el, button);
             }
-            WindowEvent::MouseInput { state: ElementState::Released, button, .. } => self.mouse_up(button),
+            WindowEvent::MouseInput { state: ElementState::Released, button, .. } => self.mouse_up(el, button),
             WindowEvent::MouseWheel { delta, .. } => {
                 self.dismiss_splash();
                 self.wheel(delta);
