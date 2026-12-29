@@ -5,8 +5,8 @@ mod dropdown;
 mod menu;
 mod alerts;
 mod remote;
-mod settings;
 mod restore;
+mod settings;
 mod windows;
 
 use std::collections::{HashMap, HashSet};
@@ -742,8 +742,8 @@ impl App {
             }
             Action::OpenConfig => self.open_config(),
             Action::Settings => self.toggle_settings(),
-            Action::DetachTab => self.detach_tab(el, self.win.active),
             Action::NewWindow => self.new_window(el),
+            Action::DetachTab => self.detach_tab(el, self.win.active),
             Action::ClearBackground => self.choose_background(None),
             Action::ChooseBackground => self.pick_background(),
             Action::PrevPrompt | Action::NextPrompt => {

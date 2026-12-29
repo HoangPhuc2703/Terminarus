@@ -16,6 +16,10 @@ but the window has not been tried on real machines yet; reports are welcome.
 
 - OpenGL rendering; redraws only when something changes
 - Tabs and split panes: drag to resize, zoom one temporarily
+- Several windows; drag a tab off the bar to give it its own window
+- Reopens your last windows, tabs, panes and folders (running programs are not restored)
+- A settings panel behind the gear button
+- Plays a sound (yours, if you like) and flashes the taskbar on the bell or when a long command finishes while you are elsewhere
 - Search through the scrollback
 - Glass title bar with acrylic blur (Windows 11) or background blur (macOS, KDE)
 - Your own background image: press Ctrl+Shift+I, or hold Shift and drop a JPG or PNG on the window
@@ -72,6 +76,9 @@ Debian/Ubuntu: `libxkbcommon-dev libwayland-dev libx11-dev libgl1-mesa-dev`.
 | Ctrl+Shift+B | remove background image |
 | Ctrl+Shift+Up / Down | previous / next prompt |
 | Ctrl+Shift+G | copy the last command's output |
+| Ctrl+Shift+S | settings |
+| Ctrl+Shift+M | new window |
+| Ctrl+Shift+D | move the tab to a new window |
 | Ctrl+Shift+K | keep the computer awake / stop |
 | Ctrl+Shift+L, or right-click "+" | pick a shell for a new tab |
 | Ctrl+Shift+R, or double-click a tab | rename it; drag tabs to reorder |
