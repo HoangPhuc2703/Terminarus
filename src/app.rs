@@ -5,6 +5,7 @@ mod dropdown;
 mod menu;
 mod alerts;
 mod remote;
+mod settings;
 mod restore;
 mod windows;
 
@@ -130,6 +131,8 @@ struct Win {
     menu: Option<menu::Menu>,
     /// Tab đang đổi tên và chữ đã gõ.
     renaming: Option<(usize, String)>,
+    /// Bảng cài đặt đang mở.
+    settings: bool,
     /// Cửa sổ đang ở dạng trượt từ trên xuống.
     dropped_down: bool,
     slide: Option<dropdown::Slide>,
@@ -168,6 +171,7 @@ impl Win {
             trail: None,
             menu: None,
             renaming: None,
+            settings: false,
             dropped_down: false,
             slide: None,
             tab_drag: None,
@@ -737,6 +741,7 @@ impl App {
                 }
             }
             Action::OpenConfig => self.open_config(),
+            Action::Settings => self.toggle_settings(),
             Action::DetachTab => self.detach_tab(el, self.win.active),
             Action::NewWindow => self.new_window(el),
             Action::ClearBackground => self.choose_background(None),
@@ -1275,6 +1280,9 @@ impl App {
             menu.draw(renderer, fonts, theme, (width, height));
         }
 
+        if self.win.settings {
+            settings::draw(renderer, fonts, theme, (width, height), &self.config);
+        }
         if let Some(confirm) = &self.win.confirm {
             let many = !self.others.is_empty();
             confirm.draw(renderer, fonts, theme, (width, height), self.config.window.language == "vi", many);
@@ -1334,6 +1342,9 @@ impl App {
     fn mouse_down(&mut self, el: &ActiveEventLoop, button: MouseButton) {
         let (x, y) = self.win.mouse;
         if self.confirm_click(el) {
+            return;
+        }
+        if self.settings_click() {
             return;
         }
         if self.menu_click(el) {
@@ -1459,6 +1470,7 @@ impl App {
                 self.press_tab(i);
             }
             Hit::NewTab => self.new_tab(),
+            Hit::Settings => self.toggle_settings(),
             Hit::Drag => {
                 if self.win.bar_click.elapsed() < Duration::from_millis(400) {
                     self.toggle_maximize();
@@ -1754,6 +1766,9 @@ impl ApplicationHandler<UserEvent> for App {
                 if self.confirm_key(el, &event.logical_key) {
                     return;
                 }
+                if self.settings_key(&event.logical_key) {
+                    return;
+                }
                 if self.overlay_key(el, &event.logical_key, event.text.as_deref()) {
                     return;
                 }
@@ -1784,7 +1799,7 @@ impl ApplicationHandler<UserEvent> for App {
                 }
             }
             WindowEvent::Ime(Ime::Commit(text)) => {
-                if self.win.confirm.is_some() {
+                if self.win.confirm.is_some() || self.win.settings {
                     return;
                 }
                 if self.win.renaming.is_some() {
@@ -1797,7 +1812,7 @@ impl ApplicationHandler<UserEvent> for App {
             }
             WindowEvent::CursorMoved { position, .. } => {
                 self.win.mouse = (position.x as f32, position.y as f32);
-                if self.confirm_hover() {
+                if self.confirm_hover() || self.settings_hover() {
                     return;
                 }
                 if self.win.menu.is_some() {
@@ -1818,7 +1833,7 @@ impl ApplicationHandler<UserEvent> for App {
                 self.mouse_down(el, button);
             }
             WindowEvent::MouseInput { state: ElementState::Released, button, .. } => self.mouse_up(el, button),
-            WindowEvent::MouseWheel { delta, .. } => {
+            WindowEvent::MouseWheel { delta, .. } if !self.win.settings => {
                 self.dismiss_splash();
                 self.wheel(delta);
             }

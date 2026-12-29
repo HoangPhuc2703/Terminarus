@@ -12,6 +12,7 @@ pub enum Hit {
     Maximize,
     Tab(usize),
     NewTab,
+    Settings,
     Drag,
 }
 
@@ -46,9 +47,14 @@ impl Bar {
         (self.height - 12.0 * self.scale).max(16.0)
     }
 
+    /// Nút cài đặt ở mép phải.
+    fn gear_x(&self) -> f32 {
+        self.width - self.plus_size() - 8.0 * self.scale
+    }
+
     /// Luôn chừa một đoạn bên phải để kéo cửa sổ.
     pub fn tab_width(&self) -> f32 {
-        let room = self.width - self.tabs_start() - self.plus_size() - 80.0 * self.scale;
+        let room = self.width - self.tabs_start() - self.plus_size() - 80.0 * self.scale - self.plus_size();
         (room / self.tabs.max(1) as f32).min(220.0 * self.scale).max(24.0).floor()
     }
 
@@ -71,6 +77,9 @@ impl Bar {
         let plus = self.tab_x(self.tabs) + 4.0 * self.scale;
         if x >= plus && x < plus + self.plus_size() {
             return Hit::NewTab;
+        }
+        if x >= self.gear_x() && x < self.gear_x() + self.plus_size() {
+            return Hit::Settings;
         }
         Hit::Drag
     }
@@ -127,6 +136,20 @@ impl Bar {
         let (cx, cy, arm, t) = (px + size / 2.0, py + size / 2.0, 5.0 * s, (1.5 * s).max(1.0));
         r.round(cx - arm, cy - t / 2.0, arm * 2.0, t, t / 2.0, 0.0, ink, 0.7);
         r.round(cx - t / 2.0, cy - arm, t, arm * 2.0, t / 2.0, 0.0, ink, 0.7);
+
+        // Bánh răng: vành tròn và tám răng.
+        let gx = self.gear_x();
+        if hover == Some(Hit::Settings) {
+            glass(r, gx, py, size, size, 0.8);
+        }
+        let (gcx, gcy) = (gx + size / 2.0, py + size / 2.0);
+        r.round(gcx - 5.0 * s, gcy - 5.0 * s, 10.0 * s, 10.0 * s, 5.0 * s, 2.0 * s, ink, 0.75);
+        let tooth = 2.8 * s;
+        for i in 0..8 {
+            let angle = i as f32 * std::f32::consts::FRAC_PI_4;
+            let (tx, ty) = (gcx + angle.cos() * 5.8 * s, gcy + angle.sin() * 5.8 * s);
+            r.round(tx - tooth / 2.0, ty - tooth / 2.0, tooth, tooth, tooth * 0.3, 0.0, ink, 0.75);
+        }
 
         if self.lights {
             let over = matches!(hover, Some(Hit::Close | Hit::Minimize | Hit::Maximize));
@@ -196,6 +219,7 @@ mod tests {
         assert_eq!(bar.hit(60.0, 20.0), Hit::Maximize);
         assert_eq!(bar.hit(bar.tab_x(1) + 5.0, 20.0), Hit::Tab(1));
         assert_eq!(bar.hit(bar.tab_x(2) + 8.0, 20.0), Hit::NewTab);
-        assert_eq!(bar.hit(790.0, 20.0), Hit::Drag);
+        assert_eq!(bar.hit(770.0, 20.0), Hit::Settings);
+        assert_eq!(bar.hit(700.0, 20.0), Hit::Drag);
     }
 }
