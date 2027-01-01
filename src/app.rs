@@ -108,6 +108,8 @@ struct Win {
     gfx: Option<Gfx>,
     fonts: Option<Fonts>,
     zoom: f32,
+    /// Cỡ cửa sổ gần nhất khi chưa thu nhỏ.
+    size: (u32, u32),
     tabs: Vec<Tab>,
     active: usize,
     mouse: (f32, f32),
@@ -153,6 +155,7 @@ impl Win {
             gfx: None,
             fonts: None,
             zoom: 0.0,
+            size: (1, 1),
             tabs: Vec::new(),
             active: 0,
             mouse: (0.0, 0.0),
@@ -441,6 +444,11 @@ impl App {
 
     fn window_size(&self) -> (u32, u32) {
         self.win.gfx.as_ref().map_or((1, 1), |g| {
+            // Thu nhỏ thì Windows báo một khung tí hon; chia ô theo nó sẽ làm
+            // hỏng màn hình của chương trình đang chạy.
+            if g.window.is_minimized() == Some(true) {
+                return self.win.size;
+            }
             let s = g.window.inner_size();
             (s.width.max(1), s.height.max(1))
         })
@@ -1739,6 +1747,9 @@ impl ApplicationHandler<UserEvent> for App {
                 {
                     debug_assert!(g.context.is_current());
                     g.surface.resize(&g.context, w, h);
+                    if g.window.is_minimized() != Some(true) {
+                        self.win.size = (size.width, size.height);
+                    }
                     self.relayout();
                 }
             }
