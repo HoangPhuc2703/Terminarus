@@ -36,6 +36,26 @@ but the window has not been tried on real machines yet; reports are welcome.
 
 No background image ships with Terminarus; the default is none.
 
+## Performance
+
+![Memory, startup and output speed compared with other terminals](docs/benchmarks.png)
+
+| Terminal | Start (ms) | Plain text (MB/s) | Colour (MB/s) | Vietnamese / CJK (MB/s) | Memory (MB) |
+|---|---|---|---|---|---|
+| **Terminarus** | 232 | 16.0 | 17.5 | 11.6 | **55** |
+| Alacritty 0.17 | 546 | 15.9 | 16.1 | 10.1 | 74 |
+| WezTerm 20240203 | 231 | 9.1 | 12.3 | 7.1 | 70 |
+| Windows Terminal 1.25 | 213 | 144 | 36 | 62 | not measured |
+| conhost | 106 | 23 | 3.7 | 17 | 7 |
+
+Median of 5 runs at 120x30.
+
+All numbers come from one Windows 11 laptop (i5-11400H), so treat it as a rough guide. Terminarus used the
+integrated GPU; the other terminals used whatever Windows gave them. "Start" is the time until the program
+inside the terminal begins running, not until the window is drawn. Memory for Windows Terminal could not be
+separated from the instance already open. Terminarus is light, but prints large output far more slowly than
+Windows Terminal.
+
 ## Download (Windows)
 
 Get `terminarus-vX.Y.Z-windows-x64.zip` from the
