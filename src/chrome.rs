@@ -137,19 +137,11 @@ impl Bar {
         r.round(cx - arm, cy - t / 2.0, arm * 2.0, t, t / 2.0, 0.0, ink, 0.7);
         r.round(cx - t / 2.0, cy - arm, t, arm * 2.0, t / 2.0, 0.0, ink, 0.7);
 
-        // Bánh răng: vành tròn và tám răng.
         let gx = self.gear_x();
         if hover == Some(Hit::Settings) {
             glass(r, gx, py, size, size, 0.8);
         }
-        let (gcx, gcy) = (gx + size / 2.0, py + size / 2.0);
-        r.round(gcx - 5.0 * s, gcy - 5.0 * s, 10.0 * s, 10.0 * s, 5.0 * s, 2.0 * s, ink, 0.75);
-        let tooth = 2.8 * s;
-        for i in 0..8 {
-            let angle = i as f32 * std::f32::consts::FRAC_PI_4;
-            let (tx, ty) = (gcx + angle.cos() * 5.8 * s, gcy + angle.sin() * 5.8 * s);
-            r.round(tx - tooth / 2.0, ty - tooth / 2.0, tooth, tooth, tooth * 0.3, 0.0, ink, 0.75);
-        }
+        r.gear(gx + size / 2.0, py + size / 2.0, 17.0 * s, ink, 0.8);
 
         if self.lights {
             let over = matches!(hover, Some(Hit::Close | Hit::Minimize | Hit::Maximize));

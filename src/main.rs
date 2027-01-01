@@ -10,6 +10,7 @@ mod control;
 mod dialog;
 mod explorer;
 mod font;
+mod gear;
 mod gpu;
 mod keys;
 mod layout;

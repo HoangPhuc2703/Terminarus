@@ -81,6 +81,8 @@ pub struct Renderer {
     /// Vị trí trống tiếp theo trong atlas: x, y, chiều cao hàng.
     shelf: (u32, u32, u32),
     atlas_full: bool,
+    /// Bánh răng đã nạp vào atlas, theo cạnh (pixel).
+    gear: Option<(u32, Glyph)>,
     size: (u32, u32),
     /// Độ hiện của những gì sắp vẽ (1 = đậm đủ).
     pub fade: f32,
@@ -160,6 +162,7 @@ impl Renderer {
                 ligatures: HashMap::new(),
                 shelf: (0, 0, 0),
                 atlas_full: false,
+                gear: None,
                 size: (1, 1),
                 fade: 1.0,
                 textures: HashMap::new(),
@@ -174,6 +177,7 @@ impl Renderer {
     pub fn clear_glyphs(&mut self) {
         self.glyphs.clear();
         self.ligatures.clear();
+        self.gear = None;
         self.shelf = (0, 0, 0);
         self.atlas_full = false;
     }
@@ -373,6 +377,23 @@ impl Renderer {
             );
         }
         Some(Glyph { x, y, width: r.width, height: r.height, left: r.left, top: r.top, colored: r.colored })
+    }
+
+    /// Vẽ icon bánh răng trong ô vuông cạnh `side`, tâm tại (cx, cy).
+    pub fn gear(&mut self, cx: f32, cy: f32, side: f32, color: Rgb, alpha: f32) {
+        let side = side.round().max(1.0) as u32;
+        let glyph = match self.gear {
+            Some((cached, g)) if cached == side => g,
+            _ => {
+                let Some(g) = self.upload(crate::gear::rasterize(side)) else { return };
+                self.gear = Some((side, g));
+                g
+            }
+        };
+        let a = ATLAS as f32;
+        let uv = [glyph.x as f32 / a, glyph.y as f32 / a, (glyph.x + glyph.width) as f32 / a, (glyph.y + glyph.height) as f32 / a];
+        let half = side as f32 / 2.0;
+        self.quad((cx - half).round(), (cy - half).round(), side as f32, side as f32, uv, premultiplied(color, alpha), 1.0);
     }
 
     /// Vẽ một hình chữ ghép. Hình được phép rộng hơn một ô nên không thu nhỏ.
