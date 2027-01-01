@@ -9,7 +9,7 @@ tabs, split panes and a TOML config that reloads as you save.
 
 ## Status
 
-Early (v0.1.0). Developed and tried on **Windows 11**. Linux and macOS build and pass the tests in CI,
+Early (v0.1.1). Developed and tried on **Windows 11**. Linux and macOS build and pass the tests in CI,
 but the window has not been tried on real machines yet; reports are welcome.
 
 ## Features
