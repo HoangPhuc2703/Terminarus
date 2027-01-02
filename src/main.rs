@@ -8,7 +8,6 @@ mod chrome;
 mod config;
 mod control;
 mod dialog;
-mod explorer;
 mod font;
 mod gear;
 mod gpu;
@@ -16,6 +15,7 @@ mod keys;
 mod layout;
 mod links;
 mod mcp;
+mod menu;
 mod pane;
 mod picture;
 mod profiles;
@@ -37,7 +37,7 @@ use std::time::Duration;
 
 use winit::event_loop::EventLoop;
 
-const HELP: &str = "terminarus mcp | --register-explorer | --unregister-explorer\nterminarus [--cwd DIR] [--config FILE] [--send LINE]... [--screenshot FILE.bmp [--after MS]]";
+const HELP: &str = "terminarus mcp | --register-menu | --unregister-menu\nterminarus [--cwd DIR] [--config FILE] [--send LINE]... [--screenshot FILE.bmp [--after MS]]";
 
 fn options() -> Result<app::Options, String> {
     let mut o = app::Options {
@@ -87,8 +87,9 @@ fn run() -> Result<(), String> {
         return mcp::run();
     }
     match std::env::args().nth(1).as_deref() {
-        Some("--register-explorer") => return explorer::register(),
-        Some("--unregister-explorer") => return explorer::unregister(),
+        // "-explorer" là tên cũ, từ khi mới chỉ có trên Windows.
+        Some("--register-menu" | "--register-explorer") => return menu::register(),
+        Some("--unregister-menu" | "--unregister-explorer") => return menu::unregister(),
         _ => {}
     }
     let options = options()?;
