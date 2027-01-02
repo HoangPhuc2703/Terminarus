@@ -60,7 +60,8 @@ Windows Terminal.
 
 Get `terminarus-vX.Y.Z-windows-x64.zip` from the
 [Releases page](https://github.com/HoangPhuc2703/Terminarus/releases), unzip it anywhere and run
-`terminarus.exe`. The binary is not code-signed, so SmartScreen may warn on first launch
+`terminarus.exe`. Keep `conpty.dll` and `OpenConsole.exe` (Microsoft's ConPTY, MIT) beside it;
+they make text output several times faster. The binary is not code-signed, so SmartScreen may warn on first launch
 ("More info" → "Run anyway"). Linux and macOS users build from source.
 
 ## Build
