@@ -223,7 +223,9 @@ pub struct App {
     blink_on: bool,
     blink_at: Instant,
     started: Instant,
-    sent: bool,
+    /// --send: dòng kế tiếp, và lúc được gõ nó.
+    sent: usize,
+    send_after: Duration,
     pub failure: Option<String>,
 }
 
@@ -262,7 +264,8 @@ impl App {
             blink_on: true,
             blink_at: Instant::now() + BLINK,
             started: Instant::now(),
-            sent: false,
+            sent: 0,
+            send_after: Duration::from_millis(2500),
             failure: None,
         }
     }
@@ -1877,32 +1880,32 @@ impl ApplicationHandler<UserEvent> for App {
             self.blink_on = true;
         }
 
-        if !self.sent && !self.options.send.is_empty() {
-            let due = self.started + Duration::from_millis(2500);
-            if now >= due {
-                self.sent = true;
-                for line in self.options.send.clone() {
-                    // "action:ten" chạy một hành động, còn lại gõ vào shell.
-                    match line.strip_prefix("action:") {
-                        Some(name) => {
-                            let map = HashMap::from([("f24".to_string(), name.to_string())]);
-                            let key = Key::Named(NamedKey::F24);
-                            if let Ok(Some(a)) = Keymap::new(&map).map(|m| m.lookup(&key, ModifiersState::empty())) {
-                                self.run(el, a);
-                                std::thread::sleep(Duration::from_millis(1500));
-                            }
-                        }
-                        None if line.starts_with("find:") => self.type_search(&line[5..]),
-                        None => {
-                            if let Some(id) = self.focused_id() {
-                                self.started_command(id);
-                                self.panes[&id].write(format!("{line}\r").into_bytes());
-                            }
-                        }
+        while self.sent < self.options.send.len() {
+            let due = self.started + self.send_after;
+            if now < due {
+                sooner(due);
+                break;
+            }
+            let line = self.options.send[self.sent].clone();
+            self.sent += 1;
+            // "action:ten" chạy một hành động, còn lại gõ vào shell.
+            match line.strip_prefix("action:") {
+                Some(name) => {
+                    let map = HashMap::from([("f24".to_string(), name.to_string())]);
+                    let key = Key::Named(NamedKey::F24);
+                    if let Ok(Some(a)) = Keymap::new(&map).map(|m| m.lookup(&key, ModifiersState::empty())) {
+                        self.run(el, a);
+                        // Chờ hành động xong mà không chặn vòng sự kiện: ConPTY còn đợi trả lời.
+                        self.send_after = self.started.elapsed() + Duration::from_millis(1500);
                     }
                 }
-            } else {
-                sooner(due);
+                None if line.starts_with("find:") => self.type_search(&line[5..]),
+                None => {
+                    if let Some(id) = self.focused_id() {
+                        self.started_command(id);
+                        self.panes[&id].write(format!("{line}\r").into_bytes());
+                    }
+                }
             }
         }
 
