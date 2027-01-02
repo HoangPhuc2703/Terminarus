@@ -21,6 +21,7 @@ mod picture;
 mod profiles;
 mod prompt;
 mod quake;
+mod reflow;
 mod render;
 mod screen;
 mod search;

@@ -2,7 +2,7 @@
 use std::borrow::Cow;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use alacritty_terminal::event::{Event, EventListener, WindowSize};
 use alacritty_terminal::event_loop::{EventLoop, EventLoopSender, Msg};
@@ -16,6 +16,7 @@ use winit::event_loop::EventLoopProxy;
 use crate::config::Config;
 use crate::picture;
 use crate::profiles::Profile;
+use crate::reflow;
 use crate::control::{endpoint_path, ENV_CONTROL, ENV_PANE};
 use crate::shell::{self, Tap};
 
@@ -81,6 +82,14 @@ impl From<Size> for WindowSize {
             cell_height: s.cell_height,
         }
     }
+}
+
+/// Có conpty.dll nằm cạnh chương trình (bản phát hành Windows).
+fn bundled_conpty() -> bool {
+    static FOUND: OnceLock<bool> = OnceLock::new();
+    *FOUND.get_or_init(|| {
+        cfg!(windows) && std::env::current_exe().is_ok_and(|exe| exe.with_file_name("conpty.dll").is_file())
+    })
 }
 
 pub struct Pane {
@@ -203,7 +212,13 @@ impl Pane {
     pub fn resize(&mut self, size: Size) {
         if size != self.size {
             self.size = size;
-            self.term.lock().resize(size);
+            let mut term = self.term.lock();
+            if bundled_conpty() {
+                reflow::resize_keeping_top(&mut term, size);
+            } else {
+                term.resize(size);
+            }
+            drop(term);
             let _ = self.sender.send(Msg::Resize(size.into()));
         }
     }
