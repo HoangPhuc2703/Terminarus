@@ -33,7 +33,7 @@ language = "en"    # welcome screen language: en | vi
 # Restart after changing blur or titlebar, or going from solid to transparent.
 
 # A system-wide key that drops the window down from the top of the screen and
-# hides it again (Windows).
+# hides it again (Windows, macOS and X11; not Wayland).
 [quake]
 hotkey = ""        # for example "ctrl+alt+t" or "win+`"
 height = 0.5       # share of the screen height, 0.2 - 1

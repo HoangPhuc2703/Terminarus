@@ -26,7 +26,7 @@ but the window has not been tried on real machines yet; reports are welcome.
 - Pictures in the terminal (`imgcat photo.png`, iTerm2 inline image protocol)
 - Shell picker, tab renaming and reordering; new tabs and panes open in the current folder
 - Jump between prompts and copy the last command's output; a cursor trail
-- Keyboard copy mode, and a drop-down window on a system-wide hotkey (Windows)
+- Keyboard copy mode, and a drop-down window on a system-wide hotkey (not on Wayland)
 - Shift+Enter for a new line, and the Kitty keyboard protocol for programs that ask for it
 - AI agents can read and drive panes through MCP, off unless you turn it on
 - Programming ligatures (`->`, `=>`, `!=`) with fonts that have them; `ligatures = false` turns them off
@@ -142,11 +142,15 @@ dim = 0.55
 "ctrl+alt+enter" = "split_right"
 ```
 
-## Windows extras
+## File manager menu and drop-down window
 
-- `terminarus.exe --register-explorer` adds "Open in Terminarus" to the Explorer context menu
-  (under "Show more options" on Windows 11); `--unregister-explorer` removes it.
-- Set `hotkey` under `[quake]` to drop the window down from the top of the screen.
+- `terminarus --register-menu` adds "Open in Terminarus" to the right-click menu for the current
+  user; `--unregister-menu` removes it. Run it again if you move the program.
+  - Windows: Explorer (under "Show more options" on Windows 11).
+  - Linux: GNOME Files (under "Scripts"), Nemo and Dolphin.
+  - macOS: a Finder Quick Action.
+- Set `hotkey` under `[quake]` to drop the window down from the top of the screen. This works on
+  Windows, macOS and X11. Wayland does not let programs take global hotkeys.
 
 ## Pictures
 
@@ -191,8 +195,7 @@ chosen one yourself. Set `gpu = "auto"` under `[window]` to disable this.
 
 ## Not there yet
 
-Kitty graphics, Sixel, animated GIFs, a command palette, and the Explorer menu and drop-down hotkey
-on Linux and macOS.
+Kitty graphics, Sixel, animated GIFs, a command palette, and the drop-down hotkey on Wayland.
 
 ## Credits
 
